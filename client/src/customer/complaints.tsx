@@ -176,6 +176,7 @@ export function ComplaintPage() {
 
 export function CustomerComplaintsPage() {
   const [page, setPage] = useState(1);
+  const [activeSection, setActiveSection] = useState<'history' | 'form'>('history');
   const complaints = useQuery({
     queryKey: ['customer-complaints', page],
     queryFn: () => customerApi.complaints(page),
@@ -186,34 +187,48 @@ export function CustomerComplaintsPage() {
       <header className="account-card__heading">
         <div><h2>My complaints</h2><p>View your messages and support updates.</p></div>
       </header>
-      {complaints.isLoading && <p role="status">Loading your complaints…</p>}
-      {complaints.isError && <p className="complaint-error" role="alert">Your complaints could not be loaded. Please try again.</p>}
-      {complaints.isSuccess && complaints.data.data.length === 0 && (
-        <div className="complaint-empty">
-          <strong>No complaints yet</strong>
-          <p>If you need help, send us a message through <Link to="/contact-us">Contact Us</Link>.</p>
-        </div>
-      )}
-      {complaints.isSuccess && complaints.data.data.length > 0 && (
-        <div className="complaint-list">
-          {complaints.data.data.map((complaint) => (
-            <Link className="complaint-list__item" key={complaint.id} to={`/account/complaints/${encodeURIComponent(complaint.reference)}`}>
-              <span className="complaint-list__main">
-                <strong>{complaint.subject}</strong>
-                <small>{complaint.reference} · {formatDateTime(complaint.updatedAt)}</small>
-              </span>
-              <ComplaintStatusBadge status={complaint.status} />
-            </Link>
-          ))}
-          {complaints.data.meta && complaints.data.meta.totalPages > 1 && (
-            <div className="complaint-pagination">
-              <button type="button" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>Previous</button>
-              <span>Page {page} of {complaints.data.meta.totalPages}</span>
-              <button type="button" disabled={page >= complaints.data.meta.totalPages} onClick={() => setPage((current) => current + 1)}>Next</button>
-            </div>
-          )}
-        </div>
-      )}
+      <nav className="complaint-section-nav" aria-label="Complaints">
+        <button type="button" aria-pressed={activeSection === 'history'} onClick={() => setActiveSection('history')}>
+          Complaint history
+        </button>
+        <button type="button" aria-pressed={activeSection === 'form'} onClick={() => setActiveSection('form')}>
+          Submit a complaint
+        </button>
+      </nav>
+      <section hidden={activeSection !== 'history'} className="complaint-history" aria-labelledby="complaint-history-heading">
+        <h3 id="complaint-history-heading">Complaint history</h3>
+        {complaints.isLoading && <p role="status">Loading your complaints…</p>}
+        {complaints.isError && <p className="complaint-error" role="alert">Your complaints could not be loaded. Please try again.</p>}
+        {complaints.isSuccess && complaints.data.data.length === 0 && (
+          <div className="complaint-empty">
+            <strong>No complaints yet</strong>
+            <p>Choose “Submit a complaint” above to send us a message.</p>
+          </div>
+        )}
+        {complaints.isSuccess && complaints.data.data.length > 0 && (
+          <div className="complaint-list">
+            {complaints.data.data.map((complaint) => (
+              <Link className="complaint-list__item" key={complaint.id} to={`/account/complaints/${encodeURIComponent(complaint.reference)}`}>
+                <span className="complaint-list__main">
+                  <strong>{complaint.subject}</strong>
+                  <small>{complaint.reference} · {formatDateTime(complaint.updatedAt)}</small>
+                </span>
+                <ComplaintStatusBadge status={complaint.status} />
+              </Link>
+            ))}
+            {complaints.data.meta && complaints.data.meta.totalPages > 1 && (
+              <div className="complaint-pagination">
+                <button type="button" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>Previous</button>
+                <span>Page {page} of {complaints.data.meta.totalPages}</span>
+                <button type="button" disabled={page >= complaints.data.meta.totalPages} onClick={() => setPage((current) => current + 1)}>Next</button>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+      <section hidden={activeSection !== 'form'} className="complaint-submit-section" aria-label="Submit a complaint">
+        <ComplaintForm />
+      </section>
     </section>
   );
 }

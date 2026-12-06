@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../shared/auth/AuthContext';
@@ -128,7 +128,7 @@ export function HomePage() {
           </div>
         </div>
         <div className="home-hero__image" aria-hidden="true">
-          <img src="https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=1200&auto=format&fit=crop&q=85" alt="" />
+          <img src="/images/shoe-hero-red.jpg" alt="" />
           <div className="home-hero__stamp"><strong>Walk well.</strong><span>Since day one</span></div>
         </div>
       </section>
@@ -136,9 +136,9 @@ export function HomePage() {
         <div className="store-section__heading"><div><span className="section-eyebrow">A good place to start</span><h2>Find your kind of fit</h2></div><Link to="/shop">Shop all</Link></div>
         <div className="category-grid">
           {([
-            { audience: 'men', label: 'For him', image: 'https://images.unsplash.com/photo-1495555961986-6d4c1ecb7be3?w=900&auto=format&fit=crop&q=85' },
-            { audience: 'women', label: 'For her', image: 'https://images.unsplash.com/photo-1543163521-1bf539c55dd?w=900&auto=format&fit=crop&q=85' },
-            { audience: 'kids', label: 'For little feet', image: 'https://images.unsplash.com/photo-1519861155730-0b5fbf0dd889?w=900&auto=format&fit=crop&q=85' },
+            { audience: 'men', label: 'For him', image: '/images/shoes-men.jpg' },
+            { audience: 'women', label: 'For her', image: '/images/shoes-women.jpg' },
+            { audience: 'kids', label: 'For little feet', image: '/images/shoes-kids.jpg' },
           ] as const).map(({ audience, label, image }) => (
             <Link key={audience} to={`/shop?audience=${audience}`} className="category-tile">
               <img src={image} alt="" loading="lazy" />
@@ -175,6 +175,148 @@ function queryFromSearch(search: URLSearchParams): ProductQuery {
   };
 }
 
+function ShopFilterDropdown({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const dropdownId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const listboxRef = useRef<HTMLDivElement>(null);
+  const selectedIndex = options.findIndex((option) => option.value === value);
+  const activeOption = options[activeIndex];
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    function closeOnOutsideClick(event: PointerEvent) {
+      if (!rootRef.current?.contains(event.target as Node)) setIsOpen(false);
+    }
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    return () => document.removeEventListener('pointerdown', closeOnOutsideClick);
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (isOpen) listboxRef.current?.focus();
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    listboxRef.current
+      ?.querySelector<HTMLElement>('[data-active="true"]')
+      ?.scrollIntoView({ block: 'nearest' });
+  }, [activeIndex, isOpen]);
+
+  function openMenu(direction = 1) {
+    const selected = options.findIndex((option) => option.value === value);
+    setActiveIndex(selected >= 0 ? selected : direction > 0 ? 0 : Math.max(0, options.length - 1));
+    setIsOpen(true);
+  }
+
+  function chooseOption(option: { value: string; label: string }) {
+    onChange(option.value);
+    setIsOpen(false);
+    triggerRef.current?.focus();
+  }
+
+  function handleListboxKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (!options.length && event.key !== 'Escape' && event.key !== 'Tab') return;
+    switch (event.key) {
+      case 'ArrowDown':
+        event.preventDefault();
+        setActiveIndex((index) => Math.min(index + 1, options.length - 1));
+        break;
+      case 'ArrowUp':
+        event.preventDefault();
+        setActiveIndex((index) => Math.max(index - 1, 0));
+        break;
+      case 'Home':
+        event.preventDefault();
+        setActiveIndex(0);
+        break;
+      case 'End':
+        event.preventDefault();
+        setActiveIndex(Math.max(0, options.length - 1));
+        break;
+      case 'Enter':
+      case ' ':
+        event.preventDefault();
+        if (activeOption) chooseOption(activeOption);
+        break;
+      case 'Escape':
+        event.preventDefault();
+        setIsOpen(false);
+        triggerRef.current?.focus();
+        break;
+      case 'Tab':
+        window.setTimeout(() => setIsOpen(false), 0);
+        break;
+    }
+  }
+
+  return (
+    <div className={`shop-filter-dropdown${isOpen ? ' is-open' : ''}`} ref={rootRef}>
+      <button
+        ref={triggerRef}
+        className="shop-filter-dropdown__trigger"
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        aria-controls={`${dropdownId}-options`}
+        aria-label={`${label}: ${options[selectedIndex]?.label ?? value}`}
+        onClick={() => isOpen ? setIsOpen(false) : openMenu()}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            openMenu(event.key === 'ArrowDown' ? 1 : -1);
+          }
+        }}
+      >
+        <span>{options[selectedIndex]?.label ?? value}</span>
+        <span className="shop-filter-dropdown__chevron" aria-hidden="true" />
+      </button>
+      {isOpen && (
+        <div
+          ref={listboxRef}
+          id={`${dropdownId}-options`}
+          className="shop-filter-dropdown__options"
+          role="listbox"
+          aria-label={label}
+          aria-activedescendant={activeOption ? `${dropdownId}-option-${activeIndex}` : undefined}
+          tabIndex={0}
+          onKeyDown={handleListboxKeyDown}
+        >
+          {options.length ? options.map((option, index) => (
+            <div
+              id={`${dropdownId}-option-${index}`}
+              className="shop-filter-dropdown__option"
+              key={option.value}
+              role="option"
+              aria-selected={option.value === value}
+              data-active={index === activeIndex}
+              onPointerMove={() => setActiveIndex(index)}
+              onClick={() => chooseOption(option)}
+            >
+              <span>{option.label}</span>
+              {option.value === value && <span className="shop-filter-dropdown__check" aria-hidden="true">✓</span>}
+            </div>
+          )) : (
+            <div className="shop-filter-dropdown__empty" role="status">No options available</div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ShopPage() {
   const [search, setSearch] = useSearchParams();
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -200,11 +342,11 @@ export function ShopPage() {
       <div className="shop-layout grid">
         <aside className={`shop-filters ${filtersOpen ? 'is-open' : 'is-closed'}`}>
           <h2>Refine your fit</h2>
-          <label>Shop for<Select aria-label="Audience" value={query.audience ?? ''} onChange={(event) => update('audience', event.target.value)}><option value="">Everyone</option>{(meta?.audiences ?? ['men', 'women', 'kids']).map((item) => <option key={item} value={item}>{item}</option>)}</Select></label>
-          <label>Style<Select aria-label="Shoe type" value={query.type ?? ''} onChange={(event) => update('type', event.target.value)}><option value="">All styles</option>{(meta?.types ?? []).map((item) => <option key={item} value={item}>{item}</option>)}</Select></label>
-          <label>Brand<Select aria-label="Brand" value={query.brand ?? ''} onChange={(event) => update('brand', event.target.value)}><option value="">All brands</option>{(meta?.brands ?? []).map((item) => <option key={item} value={item}>{item}</option>)}</Select></label>
-          <label>Size<Select aria-label="Size" value={query.size?.toString() ?? ''} onChange={(event) => update('size', event.target.value)}><option value="">All sizes</option>{(meta?.sizes ?? []).map((size) => <option key={size} value={size}>{size}</option>)}</Select></label>
-          <label>Color<Select aria-label="Color" value={query.color ?? ''} onChange={(event) => update('color', event.target.value)}><option value="">All colors</option>{(meta?.colors ?? []).map((color) => <option key={color} value={color}>{color}</option>)}</Select></label>
+          <label>Shop for<ShopFilterDropdown label="Shop for" value={query.audience ?? ''} options={[{ value: '', label: 'Everyone' }, ...(meta?.audiences ?? ['men', 'women', 'kids']).map((item) => ({ value: item, label: item }))]} onChange={(value) => update('audience', value)} /></label>
+          <label>Style<ShopFilterDropdown label="Style" value={query.type ?? ''} options={[{ value: '', label: 'All styles' }, ...(meta?.types ?? []).map((item) => ({ value: item, label: item }))]} onChange={(value) => update('type', value)} /></label>
+          <label>Brand<ShopFilterDropdown label="Brand" value={query.brand ?? ''} options={[{ value: '', label: 'All brands' }, ...(meta?.brands ?? []).map((item) => ({ value: item, label: item }))]} onChange={(value) => update('brand', value)} /></label>
+          <label>Size<ShopFilterDropdown label="Size" value={query.size?.toString() ?? ''} options={[{ value: '', label: 'All sizes' }, ...(meta?.sizes ?? []).map((size) => ({ value: String(size), label: String(size) }))]} onChange={(value) => update('size', value)} /></label>
+          <label>Color<ShopFilterDropdown label="Color" value={query.color ?? ''} options={[{ value: '', label: 'All colors' }, ...(meta?.colors ?? []).map((color) => ({ value: color, label: color }))]} onChange={(value) => update('color', value)} /></label>
           <label className="block text-sm">Minimum price (₦)<Input type="number" min={meta?.priceRange?.min ? meta.priceRange.min / 100 : 0} max={meta?.priceRange?.max ? meta.priceRange.max / 100 : undefined} step="0.01" value={query.minPrice === undefined ? '' : query.minPrice / 100} onChange={(event) => update('minPrice', event.target.value ? String(Math.round(Number(event.target.value) * 100)) : '')} /></label>
           <label className="block text-sm">Maximum price (₦)<Input type="number" min={meta?.priceRange?.min ? meta.priceRange.min / 100 : 0} max={meta?.priceRange?.max ? meta.priceRange.max / 100 : undefined} step="0.01" value={query.maxPrice === undefined ? '' : query.maxPrice / 100} onChange={(event) => update('maxPrice', event.target.value ? String(Math.round(Number(event.target.value) * 100)) : '')} /></label>
           <Button type="button" onClick={() => { setSearch(new URLSearchParams()); setFiltersOpen(false); }}>Clear all filters</Button>

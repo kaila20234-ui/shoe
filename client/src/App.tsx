@@ -12,7 +12,7 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <ToastProvider><RouterProvider router={router} /></ToastProvider>
+        <ToastProvider><RouterProvider router={router} future={{ v7_startTransition: true }} /></ToastProvider>
       </AuthProvider>
     </QueryClientProvider>
   );
