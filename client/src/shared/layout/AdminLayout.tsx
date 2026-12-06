@@ -25,6 +25,7 @@ const navGroups: readonly { title: string; links: readonly NavigationItem[] }[] 
   { title: 'Administration', links: [
     ['/admin/team', 'Team accounts', 'team'],
     ['/admin/audit-logs', 'Audit logs', 'audit'],
+    ['/admin/maintenance', 'Maintenance mode', 'maintenance'],
   ] },
 ];
 
@@ -41,6 +42,7 @@ const iconPaths: Record<string, string> = {
   complaints: 'M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v9a2.5 2.5 0 0 1-2.5 2.5H10l-6 4v-4.5a2 2 0 0 1-1.5-2v-9Z M7.5 8h9m-9 4h6',
   team: 'M16 20v-1.5a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4V20m5.5-9a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8-5v6m-3-3h6',
   audit: 'M5 4h14v16H5zM8 8h8m-8 4h8m-8 4h5',
+  maintenance: 'M12 3v3m0 12v3M4.2 4.2l2.1 2.1m11.4 11.4 2.1 2.1M3 12h3m12 0h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z',
 };
 
 function NavigationIcon({ name }: { name: string }) {

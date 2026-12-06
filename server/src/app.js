@@ -3,7 +3,9 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import { uploadsDirectory } from './config/uploads.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
+import { enforceMaintenanceMode } from './middleware/maintenance.js';
 import routes from './routes.js';
+import asyncHandler from './utils/asyncHandler.js';
 
 function requestRateLimit({ windowMs = 15 * 60 * 1000, max = 100, message = 'Too many requests; try again later' } = {}) {
   const requests = new Map();
@@ -76,6 +78,7 @@ app.use('/api/complaints', (req, res, next) => {
 });
 app.use('/api/payments/paystack/webhook', express.raw({ type: 'application/json', limit: '1mb' }));
 app.use(express.json({ limit: '1mb' }));
+app.use('/api', asyncHandler(enforceMaintenanceMode));
 app.use('/uploads', express.static(uploadsDirectory, {
   dotfiles: 'deny',
   index: false,

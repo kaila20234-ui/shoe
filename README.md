@@ -92,6 +92,10 @@ Admins create and edit products in the dashboard. Product photos are uploaded to
 
 Uploaded images and models are served from `/uploads`. Keep that directory on persistent storage in production and include it in backups.
 
+## Maintenance mode
+
+Admins can enable or disable maintenance mode from **Admin → Maintenance mode**. The setting is stored in MongoDB, the storefront displays a maintenance notice, and customer-facing API requests return HTTP 503 while it is enabled. Admins can continue to use the dashboard to restore service; health checks and Paystack webhooks also remain available.
+
 ## Deployment checklist
 
 - Set `NODE_ENV=production` and use strong, unique secrets.

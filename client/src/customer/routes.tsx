@@ -1,6 +1,7 @@
 import { Navigate, type RouteObject } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { CustomerLayout } from '../shared/layout/CustomerLayout';
+import { CustomerAvailabilityGate } from '../shared/layout/CustomerAvailabilityGate';
 import { RequireAuth } from '../shared/auth/guards';
 import './customer.css';
 import { CustomerInfoPage } from './CustomerInfoPage';
@@ -39,7 +40,7 @@ const customerOnly = (element: ReactNode) => (
 export const customerRoutes: RouteObject[] = [
   {
     path: '/',
-    element: <CustomerLayout />,
+    element: <CustomerAvailabilityGate><CustomerLayout /></CustomerAvailabilityGate>,
     children: [
       { index: true, element: <HomePage /> },
       { path: 'shop', element: <ShopPage /> },

@@ -13,6 +13,7 @@ import { ComplaintsPage } from './pages/ComplaintsPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
 import { OrderDetailPage } from './pages/OrderDetailPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
+import { MaintenancePage } from './pages/MaintenancePage';
 
 export const adminRoutes: RouteObject[] = [
   { index: true, element: <DashboardPage /> },
@@ -30,4 +31,5 @@ export const adminRoutes: RouteObject[] = [
   { path: 'returns', element: <ReturnsPage /> },
   { path: 'complaints', element: <ComplaintsPage /> },
   { path: 'audit-logs', element: <AuditLogsPage /> },
+  { path: 'maintenance', element: <MaintenancePage /> },
 ];

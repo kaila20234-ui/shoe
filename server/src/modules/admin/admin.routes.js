@@ -8,7 +8,7 @@ import * as controller from './admin.controller.js';
 import {
   adminProductCreateSchema, adminProductPatchSchema, adminZoneSchema, adminDiscountSchema,
   adminDiscountPatchSchema, adminOrderStatusSchema, adminReviewSchema, adminReturnSchema, adminOrderListSchema,
-  stockSchema, lowStockQuerySchema, reviewQuerySchema, returnQuerySchema,
+  maintenanceModeSchema, stockSchema, lowStockQuerySchema, reviewQuerySchema, returnQuerySchema,
 } from './admin.schemas.js';
 import * as complaintController from '../complaints/complaints.controller.js';
 import {
@@ -22,6 +22,8 @@ const imageUpload = createImageUpload('products');
 
 const router = Router();
 router.get('/dashboard/summary', asyncHandler(controller.dashboard));
+router.get('/settings/maintenance', asyncHandler(controller.getMaintenanceMode));
+router.patch('/settings/maintenance', validate({ body: maintenanceModeSchema }), asyncHandler(controller.setMaintenanceMode));
 router.get('/products', asyncHandler(controller.listProducts));
 router.post('/products', validate({ body: adminProductCreateSchema }), asyncHandler(controller.createProduct));
 router.patch('/products/:id', validate({ body: adminProductPatchSchema }), asyncHandler(controller.updateProduct));

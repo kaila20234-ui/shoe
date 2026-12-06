@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import { authenticate, authorize } from './middleware/auth.js';
 import { readOnlyResource } from './middleware/ownerReadOnly.js';
+import { MaintenanceSetting } from './models/index.js';
+import { ok } from './utils/respond.js';
+import asyncHandler from './utils/asyncHandler.js';
 import adminUsersRouter from './modules/users/admin-users.routes.js';
 import adminRouter from './modules/admin/admin.routes.js';
 import authRouter from './modules/auth/auth.routes.js';
@@ -20,6 +23,10 @@ import wishlistRouter from './modules/wishlist/wishlist.routes.js';
 
 const router = Router();
 router.get('/health', (_req, res) => res.json({ status: 'ok' }));
+router.get('/maintenance/status', asyncHandler(async (_req, res) => {
+  const setting = await MaintenanceSetting.findById('store');
+  return ok(res, { enabled: Boolean(setting?.enabled) });
+}));
 router.use('/auth', authRouter);
 router.use('/users', usersRouter);
 router.use('/products', reviewsRouter);

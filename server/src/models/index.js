@@ -262,6 +262,11 @@ const auditLogSchema = new mongoose.Schema({
   meta: mongoose.Schema.Types.Mixed,
 }, { ...documentOptions, timestamps: { createdAt: true, updatedAt: false } });
 
+const maintenanceSettingSchema = new mongoose.Schema({
+  _id: { type: String, default: 'store' },
+  enabled: { type: Boolean, default: false, required: true },
+}, documentOptions);
+
 export const User = mongoose.models.User || mongoose.model('User', userSchema);
 export const Product = mongoose.models.Product || mongoose.model('Product', productSchema);
 export const Cart = mongoose.models.Cart || mongoose.model('Cart', cartSchema);
@@ -273,3 +278,4 @@ export const Review = mongoose.models.Review || mongoose.model('Review', reviewS
 export const ReturnRequest = mongoose.models.ReturnRequest || mongoose.model('ReturnRequest', returnRequestSchema);
 export const Complaint = mongoose.models.Complaint || mongoose.model('Complaint', complaintSchema);
 export const AuditLog = mongoose.models.AuditLog || mongoose.model('AuditLog', auditLogSchema);
+export const MaintenanceSetting = mongoose.models.MaintenanceSetting || mongoose.model('MaintenanceSetting', maintenanceSettingSchema);

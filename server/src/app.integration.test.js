@@ -6,7 +6,7 @@ import { unlink } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import app from './app.js';
 import { uploadsDirectory } from './config/uploads.js';
-import { AuditLog, Order, Transaction, User } from './models/index.js';
+import { AuditLog, MaintenanceSetting, Order, Transaction, User } from './models/index.js';
 
 const webhookSecret = 'express-webhook-integration-test-secret';
 const jwtSecret = 'express-upload-integration-test-secret';
@@ -113,6 +113,52 @@ test('Content Security Policy permits same-origin Draco assets and Draco workers
   assert.match(policy, /default-src 'self'/);
   assert.match(policy, /script-src 'self' 'wasm-unsafe-eval'/);
   assert.match(policy, /worker-src 'self' blob:/);
+});
+
+test('maintenance mode blocks storefront APIs and remains manageable by admins', async (t) => {
+  let enabled = false;
+  t.mock.method(MaintenanceSetting, 'findById', async () => ({ enabled }));
+  t.mock.method(MaintenanceSetting, 'findByIdAndUpdate', async (_id, update) => {
+    enabled = update.$set.enabled;
+    return { enabled };
+  });
+  configureUser(t, 'admin');
+  t.mock.method(AuditLog, 'create', async () => ({ id: 'audit-maintenance-test' }));
+
+  const statusResponse = await fetch(`${origin}/api/maintenance/status`);
+  assert.deepEqual((await statusResponse.json()).data, { enabled: false });
+
+  const unauthorizedUpdateResponse = await fetch(`${origin}/api/admin/settings/maintenance`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ enabled: true }),
+  });
+  assert.equal(unauthorizedUpdateResponse.status, 401);
+  assert.equal(enabled, false);
+
+  const updateResponse = await fetch(`${origin}/api/admin/settings/maintenance`, {
+    method: 'PATCH',
+    headers: {
+      authorization: `Bearer ${uploadToken('maintenance-admin')}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ enabled: true }),
+  });
+  assert.equal(updateResponse.status, 200);
+  assert.deepEqual((await updateResponse.json()).data, { enabled: true });
+
+  const storefrontResponse = await fetch(`${origin}/api/products`);
+  assert.equal(storefrontResponse.status, 503);
+  assert.equal((await storefrontResponse.json()).error.code, 'MAINTENANCE_MODE');
+
+  const healthResponse = await fetch(`${origin}/api/health`);
+  assert.equal(healthResponse.status, 200);
+
+  const adminSettingsResponse = await fetch(`${origin}/api/admin/settings/maintenance`, {
+    headers: { authorization: `Bearer ${uploadToken('maintenance-admin')}` },
+  });
+  assert.equal(adminSettingsResponse.status, 200);
+  assert.deepEqual((await adminSettingsResponse.json()).data, { enabled: true });
 });
 
 function configureUser(t, role) {

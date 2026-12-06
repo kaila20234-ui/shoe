@@ -1,4 +1,4 @@
-import { DeliveryZone, Discount, Order, Transaction } from '../../models/index.js';
+import { DeliveryZone, Discount, MaintenanceSetting, Order, Transaction } from '../../models/index.js';
 import ApiError from '../../utils/ApiError.js';
 import { listAdminOrders, changeOrderStatus } from '../orders/orders.service.js';
 import { listForModeration, moderateReview } from '../reviews/reviews.service.js';
@@ -37,6 +37,20 @@ export async function dashboardSummary() {
     recentOrders,
     lowStockItems,
   };
+}
+
+export async function getMaintenanceMode() {
+  const setting = await MaintenanceSetting.findById('store');
+  return { enabled: Boolean(setting?.enabled) };
+}
+
+export async function setMaintenanceMode(enabled) {
+  const setting = await MaintenanceSetting.findByIdAndUpdate(
+    'store',
+    { $set: { enabled } },
+    { new: true, upsert: true, setDefaultsOnInsert: true },
+  );
+  return { enabled: setting.enabled };
 }
 
 export async function listZones() {

@@ -28,6 +28,16 @@ export async function dashboard(_req, res) {
   return ok(res, await service.dashboardSummary());
 }
 
+export async function getMaintenanceMode(_req, res) {
+  return ok(res, await service.getMaintenanceMode());
+}
+
+export async function setMaintenanceMode(req, res) {
+  const setting = await service.setMaintenanceMode(req.body.enabled);
+  await audited(req, 'site.maintenance_mode.update', 'site', 'maintenance', setting);
+  return ok(res, setting);
+}
+
 export async function listProducts(req, res) {
   const result = await service.listAdminProducts(req.query);
   return ok(res, result.items, { meta: result.meta });

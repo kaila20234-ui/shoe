@@ -48,6 +48,7 @@ export type ErrorCode =
   | 'FORBIDDEN'          // 403
   | 'NOT_FOUND'          // 404
   | 'CONFLICT'           // 409
+  | 'MAINTENANCE_MODE'    // 503
   | 'OUT_OF_STOCK'       // 409
   | 'PAYMENT_FAILED'     // 402
   | 'INTERNAL';          // 500

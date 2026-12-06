@@ -16,6 +16,10 @@ export const adminReviewSchema = moderateReviewSchema;
 export const adminReturnSchema = updateReturnSchema;
 export const adminOrderListSchema = adminOrderQuerySchema;
 
+export const maintenanceModeSchema = z.object({
+  enabled: z.boolean(),
+});
+
 export const stockSchema = z.object({
   sku: z.string().trim().min(1),
   stock: z.number().int().min(0),

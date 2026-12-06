@@ -3,7 +3,8 @@ import * as service from './owner.service.js';
 
 function csvCell(value) {
   const text = String(value ?? '');
-  return `"${text.replace(/"/g, '""')}"`;
+  const safeText = /^[\s\uFEFF]*[=+\-@]/u.test(text) ? `'${text}` : text;
+  return `"${safeText.replace(/"/g, '""')}"`;
 }
 
 export async function listTransactions(req, res) {
