@@ -18,7 +18,7 @@ interface AuthContextValue {
   token: string | null;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<User>;
-  register: (input: { name: string; email: string; password: string; phone?: string }) => Promise<User>;
+  register: (input: { name: string; email: string; password: string; phone?: string }) => Promise<{ email: string }>;
   logout: () => void;
   refreshUser: () => Promise<User | null>;
 }
@@ -114,12 +114,9 @@ function useSessionAuth(session: AuthSession): AuthContextValue {
   }, [applyAuth, session]);
 
   const register = useCallback(async (input: { name: string; email: string; password: string; phone?: string }) => {
-    const { data } = await api.post<AuthPayload>('/auth/register', input);
-    if (!roleBelongsToSession(data.user.role, session)) {
-      throw new ApiClientError('FORBIDDEN', 'This account does not have customer access.', 403);
-    }
-    return applyAuth(data);
-  }, [applyAuth, session]);
+    const { data } = await api.post<{ email: string }>('/auth/register', input);
+    return data;
+  }, []);
 
   const logout = useCallback(() => {
     window.localStorage.removeItem(tokenKey);

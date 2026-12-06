@@ -86,7 +86,7 @@ Client (`client/.env`, with `client/.env.example`):
 | `server/src/utils/respond.js` | `ok(res, data, {message, meta, status})` |
 | `server/src/utils/paginate.js` | `parsePagination(query)` returns `{page, limit, skip}`; `buildMeta(page, limit, total)` |
 | `server/src/utils/audit.js` | `logAudit(req, { action, entity, entityId, meta })` (reads actor from `req.user`, never throws) |
-| `server/src/utils/mailer.js` | `sendMail({ to, subject, html })` (logs to console if SMTP is not configured; never throws) |
+| `server/src/utils/mailer.js` | `sendMail({ to, subject, html })` (logs locally if SMTP is not configured; throws delivery errors; production requires SMTP) |
 | `server/src/routes.js` | mounts every module router at the prefixes in section 6 |
 
 Each module exports `export default router` from `server/src/modules/<name>/<name>.routes.js`.
@@ -98,8 +98,10 @@ Legend: **P** public, **C** customer, **A** admin, **O** owner. "Builder" = agen
 ### Auth and users (Builder: Agent 1)
 | Method + path | Who | Body / query | Returns |
 |---|---|---|---|
-| POST `/api/auth/register` | P | `{name,email,password(min 8),phone?}` | `AuthPayload` |
+| POST `/api/auth/register` | P | `{name,email,password(min 8),phone?}` | `{email}`; sends a 24-hour verification link |
 | POST `/api/auth/login` | P | `{email,password}` | `AuthPayload` |
+| POST `/api/auth/verify-email` | P | `{token}` | `{}`; verifies email before customer login |
+| POST `/api/auth/resend-verification` | P | `{email}` | `{}` (generic response; rate-limited) |
 | POST `/api/auth/forgot-password` | P | `{email}` | `{}` (always 200) |
 | POST `/api/auth/reset-password` | P | `{token,password}` | `{}` |
 | GET `/api/auth/me` | any auth | | `User` |
@@ -199,7 +201,8 @@ PDF export is generated client-side by Agent 5 (print stylesheet / `window.print
 - **Refund:** moving an order to `refunded` sets `paymentStatus='refunded'`, the transaction to `refunded`, and restores stock.
 - **Reviews:** rating average and count on the product update only when a review is approved.
 - **Every admin mutation** (product, stock, order status, discounts, zones, reviews, returns, customer block) calls `logAudit`.
-- **Emails** (via `sendMail`): order confirmation on checkout, "paid" receipt on payment success, status update on `shipped` and `delivered`.
+- **Email verification:** new customers cannot log in until the 24-hour email verification link is used. Verification resends are generic and rate-limited; phone remains optional. Expired unverified customer accounts are deleted hourly.
+- **Emails** (via `sendMail`): email verification, password reset, order confirmation on checkout, "paid" receipt on payment success, status update on `shipped` and `delivered`.
 
 ## 9. Frontend contracts (Agent 5 builds, Agents 3 and 4 consume; paths fixed)
 
@@ -215,7 +218,7 @@ PDF export is generated client-side by Agent 5 (print stylesheet / `window.print
 | `client/src/router.tsx` | route tree; each area exports its routes: `customer/routes.tsx`, `admin/routes.tsx`, `owner/routes.tsx` (each exports `export const customerRoutes: RouteObject[]` etc.) |
 
 **Routes by area**
-- Customer (`/`): `/`, `/shop`, `/product/:slug`, `/cart`, `/checkout`, `/checkout/verify` (Paystack callback, reads `?reference=`), `/orders`, `/orders/:id`, `/wishlist`, `/account`, `/login`, `/register`, `/forgot-password`, `/reset-password`. Login and register pages are built by Agent 3 and use `useAuth()`.
+- Customer (`/`): `/`, `/shop`, `/product/:slug`, `/cart`, `/checkout`, `/checkout/verify` (Paystack callback, reads `?reference=`), `/orders`, `/orders/:id`, `/wishlist`, `/account`, `/login`, `/register`, `/verify-email`, `/forgot-password`, `/reset-password`. Login and register pages are built by Agent 3 and use `useAuth()`.
 - Admin: `/admin`, `/admin/products`, `/admin/products/new`, `/admin/products/:id`, `/admin/orders`, `/admin/orders/:id`, `/admin/customers`, `/admin/inventory`, `/admin/discounts`, `/admin/delivery`, `/admin/reviews`, `/admin/returns`, `/admin/audit-logs`.
 - Owner: `/owner` (summary + charts), `/owner/transactions`, `/owner/transactions/:id`, `/owner/reports`. Admin/owner login uses the same `/login` page and redirects by role after login (`admin → /admin`, `owner → /owner`, `customer → /`).
 
@@ -233,7 +236,7 @@ PDF export is generated client-side by Agent 5 (print stylesheet / `window.print
 1. Human sets up repo, copies this file and the types file, creates the 5 branches.
 2. Agent 1 merges first (server boots, auth works, stubs exist). Agent 5's shared layer merges early too.
 3. Agent 2 merges next. Agents 3, 4, 5 switch `VITE_USE_MOCKS=false` and fix any mismatches **in their own code** against the contract.
-4. Final integration pass: end-to-end test of register → browse → cart → checkout (Paystack test mode) → admin marks shipped/delivered → owner sees transaction.
+4. Final integration pass: verify a customer email, then test browse → cart → checkout (Paystack test mode) → admin marks shipped/delivered → owner sees transaction.
 
 ## 12. When something is missing or wrong
 Do **not** guess silently and do **not** edit this file. Append a request to `CONTRACT_CHANGES.md` in this format, then continue with the most conservative assumption and mention it in your final report:

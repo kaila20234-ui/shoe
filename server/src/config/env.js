@@ -37,7 +37,7 @@ export const config = {
 
 export function validateEnvironment(env = process.env) {
   const required = ['JWT_SECRET', 'MONGODB_URI', 'PAYSTACK_SECRET_KEY', 'PAYSTACK_PUBLIC_KEY'];
-  if (env.NODE_ENV === 'production') required.push('CLIENT_URL');
+  if (env.NODE_ENV === 'production') required.push('CLIENT_URL', 'SMTP_HOST', 'MAIL_FROM');
   const missing = required.filter((key) => !env[key]?.trim());
   if (missing.length) {
     throw new Error(`Missing required environment variables: ${missing.join(', ')}`);
@@ -52,6 +52,9 @@ export function validateEnvironment(env = process.env) {
     }
     if (clientUrl.protocol !== 'http:' && clientUrl.protocol !== 'https:') {
       throw new Error('CLIENT_URL must use HTTP or HTTPS');
+    }
+    if (env.NODE_ENV === 'production' && clientUrl.protocol !== 'https:') {
+      throw new Error('CLIENT_URL must use HTTPS in production');
     }
   }
   if (env.NODE_ENV === 'production' && env.PAYSTACK_SECRET_KEY === 'sk_test_local_simulated') {

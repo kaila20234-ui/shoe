@@ -67,7 +67,7 @@ cd client
 npm run build
 ```
 
-The client build also runs the TypeScript project check. There are no lint scripts configured. The optional end-to-end smoke script requires a running server and MongoDB, an admin and owner JWT (`ADMIN_TOKEN` and `OWNER_TOKEN`), an active in-stock product, and a Lagos delivery zone:
+The client build also runs the TypeScript project check. There are no lint scripts configured. The optional end-to-end smoke script requires a running server and MongoDB, verified customer, admin, and owner JWTs (`CUSTOMER_TOKEN`, `ADMIN_TOKEN`, and `OWNER_TOKEN`), an active in-stock product, and a Lagos delivery zone:
 
 ```powershell
 cd server
@@ -101,6 +101,8 @@ Admins can enable or disable maintenance mode from **Admin → Maintenance mode*
 - Set `NODE_ENV=production` and use strong, unique secrets.
 - Configure real Paystack keys and the webhook URL above.
 - Set `CLIENT_URL` to the exact HTTPS storefront origin and serve the app and uploaded/model assets over HTTPS.
+- Configure SMTP for email verification. If the previous version created a unique phone index in your database, run `npm run db:drop-phone-unique-index` once from `server/`.
+- Expired, unverified customer accounts are automatically removed by the hourly cleanup job.
 - Use a production MongoDB URI and configure regular database backups.
 - Provide persistent storage and backups for `server/uploads/`.
-- Configure SMTP settings if password-reset and order emails should be delivered.
+- Configure `SMTP_HOST` and `MAIL_FROM` (and SMTP credentials when required) for account verification, password-reset, and order emails. Production startup requires SMTP configuration.

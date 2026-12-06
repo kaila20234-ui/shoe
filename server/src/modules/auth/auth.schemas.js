@@ -1,19 +1,37 @@
 import { z } from 'zod';
+import { normalizePhoneNumber } from '../../utils/phoneNumber.js';
+
+const phoneSchema = z.string()
+  .trim()
+  .min(1)
+  .transform(normalizePhoneNumber)
+  .pipe(z.string().regex(/^\+[1-9]\d{7,14}$/, 'Enter a valid phone number'));
+
+const optionalPhoneSchema = z.union([phoneSchema, z.literal('')]).optional();
+const emailSchema = z.string().trim().email().transform((value) => value.toLowerCase());
 
 export const registerSchema = z.object({
   name: z.string().trim().min(1).max(120),
-  email: z.string().trim().email().transform((value) => value.toLowerCase()),
+  email: emailSchema,
   password: z.string().min(8),
-  phone: z.string().trim().optional(),
+  phone: optionalPhoneSchema,
 });
 
 export const loginSchema = z.object({
-  email: z.string().trim().email().transform((value) => value.toLowerCase()),
+  email: emailSchema,
   password: z.string().min(1),
 });
 
 export const forgotPasswordSchema = z.object({
-  email: z.string().trim().email().transform((value) => value.toLowerCase()),
+  email: emailSchema,
+});
+
+export const resendVerificationSchema = z.object({
+  email: emailSchema,
+});
+
+export const verifyEmailSchema = z.object({
+  token: z.string().regex(/^[a-f0-9]{64}$/i),
 });
 
 export const resetPasswordSchema = z.object({
@@ -23,7 +41,7 @@ export const resetPasswordSchema = z.object({
 
 export const updateProfileSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
-  phone: z.string().trim().optional(),
+  phone: optionalPhoneSchema,
 }).refine((value) => Object.keys(value).length > 0, 'At least one field is required');
 
 export const changePasswordSchema = z.object({

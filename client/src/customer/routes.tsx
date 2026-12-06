@@ -24,6 +24,7 @@ import {
   ResetPasswordPage,
   ShopPage,
   VerifyPaymentPage,
+  VerifyEmailPage,
   WishlistPage,
 } from './pages';
 import {
@@ -47,6 +48,7 @@ export const customerRoutes: RouteObject[] = [
       { path: 'product/:slug', element: <ProductPage /> },
       { path: 'login', element: <LoginPage /> },
       { path: 'register', element: <RegisterPage /> },
+      { path: 'verify-email', element: <VerifyEmailPage /> },
       { path: 'forgot-password', element: <ForgotPasswordPage /> },
       { path: 'reset-password', element: <ResetPasswordPage /> },
       { path: 'checkout/verify', element: <VerifyPaymentPage /> },

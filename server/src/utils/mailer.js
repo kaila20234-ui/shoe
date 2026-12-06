@@ -2,9 +2,13 @@ import nodemailer from 'nodemailer';
 
 let transporter;
 
-export async function sendMail({ to, subject, html }) {
+export async function sendMail({ to, subject, html, preview }) {
   if (!process.env.SMTP_HOST || !process.env.MAIL_FROM) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('SMTP_HOST and MAIL_FROM must be configured to send email');
+    }
     console.info(`Mail to ${to}: ${subject}`);
+    if (process.env.NODE_ENV === 'development' && preview) console.info(`Email preview: ${preview}`);
     return;
   }
   try {
@@ -22,5 +26,6 @@ export async function sendMail({ to, subject, html }) {
     await transporter.sendMail({ from: process.env.MAIL_FROM, to, subject, html });
   } catch (error) {
     console.error('Unable to send email:', error);
+    throw error;
   }
 }

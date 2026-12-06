@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/auth.js';
 import { rejectOwnerWrites } from '../../middleware/ownerReadOnly.js';
+import { requestRateLimit } from '../../middleware/rateLimit.js';
 import { validate } from '../../middleware/validate.js';
 import asyncHandler from '../../utils/asyncHandler.js';
 import * as controller from './auth.controller.js';
@@ -11,15 +12,27 @@ import {
   forgotPasswordSchema,
   loginSchema,
   registerSchema,
+  resendVerificationSchema,
   resetPasswordSchema,
   updateProfileSchema,
+  verifyEmailSchema,
 } from './auth.schemas.js';
 
 const router = Router();
 const avatarUpload = createImageUpload('avatars');
-router.post('/register', validate({ body: registerSchema }), asyncHandler(controller.register));
+const registrationRateLimit = requestRateLimit({
+  max: 5,
+  message: 'Too many registration attempts; try again later',
+});
+const verificationEmailRateLimit = requestRateLimit({
+  max: 3,
+  message: 'Too many verification email requests; try again later',
+});
+router.post('/register', registrationRateLimit, validate({ body: registerSchema }), asyncHandler(controller.register));
 router.post('/login', validate({ body: loginSchema }), asyncHandler(controller.login));
 router.post('/admin/login', validate({ body: loginSchema }), asyncHandler(controller.staffLogin));
+router.post('/verify-email', validate({ body: verifyEmailSchema }), asyncHandler(controller.verifyEmail));
+router.post('/resend-verification', verificationEmailRateLimit, validate({ body: resendVerificationSchema }), asyncHandler(controller.resendVerification));
 router.post('/forgot-password', validate({ body: forgotPasswordSchema }), asyncHandler(controller.forgotPassword));
 router.post('/reset-password', validate({ body: resetPasswordSchema }), asyncHandler(controller.resetPassword));
 router.get('/me', authenticate, asyncHandler(controller.me));

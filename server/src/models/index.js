@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { normalizePhoneNumber } from '../utils/phoneNumber.js';
 import { isValidProductModelUrl } from '../utils/productModelUrl.js';
 
 function documentTransform(_document, value) {
@@ -8,6 +9,10 @@ function documentTransform(_document, value) {
   delete value.passwordHash;
   delete value.resetPasswordTokenHash;
   delete value.resetPasswordExpiresAt;
+  delete value.emailVerificationTokenHash;
+  delete value.emailVerificationExpiresAt;
+  delete value.emailVerificationLastSentAt;
+  delete value.emailVerified;
   delete value.guestAccessTokenHash;
   delete value.guestAccessTokenExpiresAt;
   return value;
@@ -36,7 +41,11 @@ const userSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
   passwordHash: { type: String, required: true },
-  phone: String,
+  phone: { type: String, set: normalizePhoneNumber },
+  emailVerified: { type: Boolean, default: true },
+  emailVerificationTokenHash: String,
+  emailVerificationExpiresAt: Date,
+  emailVerificationLastSentAt: Date,
   avatarUrl: String,
   role: { type: String, enum: ['customer', 'admin', 'owner'], default: 'customer', required: true },
   isActive: { type: Boolean, default: true },
@@ -45,6 +54,10 @@ const userSchema = new mongoose.Schema({
   resetPasswordTokenHash: String,
   resetPasswordExpiresAt: Date,
 }, documentOptions);
+userSchema.index(
+  { emailVerificationExpiresAt: 1 },
+  { partialFilterExpression: { role: 'customer', emailVerified: false } },
+);
 
 const variantSchema = new mongoose.Schema({
   sku: { type: String, required: true, trim: true },

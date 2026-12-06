@@ -992,7 +992,67 @@ export function RegisterPage() {
   const [fields, setFields] = useState({ name: '', email: '', phone: '', password: '' });
   const [error, setError] = useState('');
   if (user) return <NavigateAfterLogin role={user.role} from={location.state as LoginReturn | null} />;
-  return <div className="storefront-page"><div className="customer-auth-card"><span className="section-eyebrow">Start somewhere lovely</span><PageTitle>Create your account</PageTitle><form className="space-y-4" onSubmit={async (event) => { event.preventDefault(); setError(''); try { await register({ ...fields, phone: fields.phone || undefined }); navigate(destination('customer', location.state as LoginReturn | null)); } catch { setError('We could not create your account. Check your details and try again.'); } }}><label>Name<Input required minLength={2} autoComplete="name" value={fields.name} onChange={(event) => setFields((v) => ({ ...v, name: event.target.value }))} /></label><label>Email<Input required type="email" autoComplete="email" value={fields.email} onChange={(event) => setFields((v) => ({ ...v, email: event.target.value }))} /></label><label>Phone (optional)<Input autoComplete="tel" value={fields.phone} onChange={(event) => setFields((v) => ({ ...v, phone: event.target.value }))} /></label><label>Password<Input required minLength={8} type="password" autoComplete="new-password" value={fields.password} onChange={(event) => setFields((v) => ({ ...v, password: event.target.value }))} /></label>{error && <PageError message={error} />}<Button type="submit" className="storefront-submit">Create account</Button></form><p className="mt-4 text-sm">Already have an account? <Link to="/login" className="underline">Sign in</Link></p></div></div>;
+  return <div className="storefront-page"><div className="customer-auth-card"><span className="section-eyebrow">Start somewhere lovely</span><PageTitle>Create your account</PageTitle><form className="space-y-4" onSubmit={async (event) => { event.preventDefault(); setError(''); try { const result = await register({ ...fields, phone: fields.phone.trim() || undefined }); navigate('/verify-email', { state: { email: result.email } }); } catch { setError('We could not create your account. Check your details and try again.'); } }}><label>Name<Input required minLength={2} autoComplete="name" value={fields.name} onChange={(event) => setFields((v) => ({ ...v, name: event.target.value }))} /></label><label>Email<Input required type="email" autoComplete="email" value={fields.email} onChange={(event) => setFields((v) => ({ ...v, email: event.target.value }))} /></label><label>Phone number (optional)<Input type="tel" autoComplete="tel" placeholder="+234 803 123 4567" value={fields.phone} onChange={(event) => setFields((v) => ({ ...v, phone: event.target.value }))} /></label><label>Password<Input required minLength={8} type="password" autoComplete="new-password" value={fields.password} onChange={(event) => setFields((v) => ({ ...v, password: event.target.value }))} /></label>{error && <PageError message={error} />}<Button type="submit" className="storefront-submit">Create account</Button></form><p className="mt-4 text-sm">Already have an account? <Link to="/login" className="underline">Sign in</Link></p><p className="mt-2 text-sm"><Link to="/verify-email" className="underline">Resend verification email</Link></p></div></div>;
+}
+
+export function VerifyEmailPage() {
+  const [search] = useSearchParams();
+  const location = useLocation();
+  const token = search.get('token');
+  const pendingEmail = (location.state as { email?: string } | null)?.email ?? '';
+  const [email, setEmail] = useState(pendingEmail);
+  const [verificationStatus, setVerificationStatus] = useState<'pending' | 'verifying' | 'verified' | 'failed'>(
+    token ? 'verifying' : 'pending',
+  );
+  const [resending, setResending] = useState(false);
+  const [resendMessage, setResendMessage] = useState('');
+  const [resendError, setResendError] = useState('');
+
+  useEffect(() => {
+    if (!token) {
+      setVerificationStatus('pending');
+      return;
+    }
+    let active = true;
+    setVerificationStatus('verifying');
+    customerApi.verifyEmail(token)
+      .then(() => {
+        if (active) setVerificationStatus('verified');
+      })
+      .catch(() => {
+        if (active) setVerificationStatus('failed');
+      });
+    return () => { active = false; };
+  }, [token]);
+
+  return <div className="storefront-page"><div className="customer-auth-card">
+    <span className="section-eyebrow">Account verification</span>
+    <PageTitle>Verify your email</PageTitle>
+    {verificationStatus === 'verifying' && <p role="status">Verifying your email…</p>}
+    {verificationStatus === 'verified' && <p role="status">Your email is verified. You can now <Link to="/login" className="underline">sign in</Link>.</p>}
+    {verificationStatus === 'failed' && <PageError message="That verification link is invalid or expired. Request a new one below." />}
+    {verificationStatus === 'pending' && <p className="text-gray-600">{pendingEmail ? 'If verification is needed, check your inbox for a link. You can also request another one.' : 'Enter your email address to request or resend a verification link.'}</p>}
+    {verificationStatus !== 'verified' && <form className="mt-4 space-y-4" onSubmit={async (event) => {
+      event.preventDefault();
+      setResending(true);
+      setResendMessage('');
+      setResendError('');
+      try {
+        await customerApi.resendVerification(email);
+        setResendMessage('If that email has an unverified account, a verification link has been sent.');
+      } catch {
+        setResendError('Could not send a verification email right now. Please wait and try again.');
+      } finally {
+        setResending(false);
+      }
+    }}>
+      <label>Email<Input required type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+      {resendMessage && <p role="status">{resendMessage}</p>}
+      {resendError && <PageError message={resendError} />}
+      <Button type="submit" disabled={resending}>{resending ? 'Sending…' : 'Resend verification email'}</Button>
+    </form>}
+    <p className="mt-4 text-sm"><Link to="/login" className="underline">Back to sign in</Link></p>
+  </div></div>;
 }
 
 export function ForgotPasswordPage() {

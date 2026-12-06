@@ -6,6 +6,7 @@ import ApiError from '../../utils/ApiError.js';
 import { ok } from '../../utils/respond.js';
 import { logAudit } from '../../utils/audit.js';
 import { sendMail } from '../../utils/mailer.js';
+import * as authService from './auth.service.js';
 
 function publicUser(user) {
   return user.toJSON();
@@ -22,15 +23,21 @@ function issueToken(user) {
 }
 
 export async function register(req, res) {
-  const passwordHash = await bcrypt.hash(req.body.password, 12);
-  const user = await User.create({
-    name: req.body.name,
-    email: req.body.email,
-    passwordHash,
-    ...(req.body.phone ? { phone: req.body.phone } : {}),
-    role: 'customer',
+  const result = await authService.register(req.body);
+  return ok(res, result, {
+    status: 201,
+    message: 'If verification is needed, check your email for a link',
   });
-  return ok(res, issueToken(user), { status: 201 });
+}
+
+export async function verifyEmail(req, res) {
+  await authService.verifyEmail(req.body.token);
+  return ok(res, {}, { message: 'Email verified. You can now sign in.' });
+}
+
+export async function resendVerification(req, res) {
+  await authService.resendVerification(req.body.email);
+  return ok(res, {}, { message: 'If that email has an unverified account, a verification link has been sent.' });
 }
 
 async function authenticateCredentials(req) {
@@ -39,6 +46,9 @@ async function authenticateCredentials(req) {
     throw new ApiError(401, 'UNAUTHENTICATED', 'Email or password is incorrect');
   }
   if (!user.isActive) throw new ApiError(403, 'FORBIDDEN', 'This account is blocked');
+  if (user.emailVerified === false) {
+    throw new ApiError(403, 'FORBIDDEN', 'Verify your email before signing in');
+  }
   return user;
 }
 
@@ -99,7 +109,7 @@ export async function updateProfile(req, res) {
   const user = await User.findById(req.user.id);
   if (!user) throw new ApiError(404, 'NOT_FOUND', 'User not found');
   if (req.body.name !== undefined) user.name = req.body.name;
-  if (req.body.phone !== undefined) user.phone = req.body.phone;
+  if (req.body.phone !== undefined) user.phone = req.body.phone || undefined;
   await user.save();
   return ok(res, publicUser(user));
 }

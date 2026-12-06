@@ -6,7 +6,8 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "test": "node --test",
-    "test:e2e": "node src/scripts/e2e-smoke.js"
+    "test:e2e": "node src/scripts/e2e-smoke.js",
+    "db:drop-phone-unique-index": "node src/scripts/drop-phone-unique-index.js"
   },
   "engines": {
     "node": "20.x"
@@ -20,6 +21,7 @@
     "morgan": "^1.10.0",
     "multer": "^2.0.2",
     "nodemailer": "^10.4.0",
+    "sharp": "^0.35.6",
     "zod": "^4.6.7"
   }
 }

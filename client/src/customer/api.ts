@@ -1,7 +1,6 @@
 import { api } from '../shared/api/client';
 import type {
   Address,
-  AuthPayload,
   Cart,
   Complaint,
   ComplaintSubmission,
@@ -128,7 +127,11 @@ export const customerApi = {
   deleteAddress: (id: string) =>
     data(api.delete<Record<string, never>>(`/users/me/addresses/${encodeURIComponent(id)}`)),
   register: (body: { name: string; email: string; password: string; phone?: string }) =>
-    data(api.post<AuthPayload>('/auth/register', body)),
+    data(api.post<{ email: string }>('/auth/register', body)),
+  verifyEmail: (token: string) =>
+    data(api.post<Record<string, never>>('/auth/verify-email', { token })),
+  resendVerification: (email: string) =>
+    data(api.post<Record<string, never>>('/auth/resend-verification', { email })),
   forgotPassword: (email: string) =>
     data(api.post<Record<string, never>>('/auth/forgot-password', { email })),
   resetPassword: (token: string, password: string) =>

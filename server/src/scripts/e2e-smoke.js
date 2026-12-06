@@ -35,17 +35,13 @@ async function api(path, options) {
 
 const adminToken = process.env.ADMIN_TOKEN;
 const ownerToken = process.env.OWNER_TOKEN;
+const customerToken = process.env.CUSTOMER_TOKEN;
 assert.ok(adminToken, 'Set ADMIN_TOKEN to an authorized staging admin JWT');
 assert.ok(ownerToken, 'Set OWNER_TOKEN to an authorized staging owner JWT');
-
-const email = `e2e-${Date.now()}@shoestore.test`;
-const registered = await api('/auth/register', {
-  method: 'POST',
-  body: { name: 'E2E Customer', email, password: 'TestPassw0rd!123', phone: '+2348000000000', role: 'admin' },
-});
-assert.equal(registered.user.role, 'customer');
-const customerToken = registered.token;
-console.info('Registered customer');
+assert.ok(customerToken, 'Set CUSTOMER_TOKEN to a verified staging customer JWT');
+const customer = await api('/auth/me', { token: customerToken });
+assert.equal(customer.role, 'customer', 'CUSTOMER_TOKEN must belong to a customer');
+console.info('Using verified customer');
 
 const productResponse = await api('/products?page=1&limit=5');
 const product = productResponse.find((item) => item.variants.some((variant) => variant.stock > 0));
