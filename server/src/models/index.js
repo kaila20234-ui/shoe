@@ -280,6 +280,10 @@ const maintenanceSettingSchema = new mongoose.Schema({
   enabled: { type: Boolean, default: false, required: true },
 }, documentOptions);
 
+const newsletterSubscriberSchema = new mongoose.Schema({
+  email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+}, documentOptions);
+
 export const User = mongoose.models.User || mongoose.model('User', userSchema);
 export const Product = mongoose.models.Product || mongoose.model('Product', productSchema);
 export const Cart = mongoose.models.Cart || mongoose.model('Cart', cartSchema);
@@ -292,3 +296,5 @@ export const ReturnRequest = mongoose.models.ReturnRequest || mongoose.model('Re
 export const Complaint = mongoose.models.Complaint || mongoose.model('Complaint', complaintSchema);
 export const AuditLog = mongoose.models.AuditLog || mongoose.model('AuditLog', auditLogSchema);
 export const MaintenanceSetting = mongoose.models.MaintenanceSetting || mongoose.model('MaintenanceSetting', maintenanceSettingSchema);
+export const NewsletterSubscriber = mongoose.models.NewsletterSubscriber
+  || mongoose.model('NewsletterSubscriber', newsletterSubscriberSchema);

@@ -10,7 +10,9 @@ import {
   adminDiscountPatchSchema, adminOrderStatusSchema, adminReviewSchema, adminReturnSchema, adminOrderListSchema,
   maintenanceModeSchema, stockSchema, lowStockQuerySchema, reviewQuerySchema, returnQuerySchema,
 } from './admin.schemas.js';
+import { newsletterSubscriberQuerySchema } from '../newsletter/newsletter.schemas.js';
 import * as complaintController from '../complaints/complaints.controller.js';
+import * as newsletterController from '../newsletter/newsletter.controller.js';
 import {
   adminComplaintMessageSchema,
   complaintReferenceSchema,
@@ -54,6 +56,7 @@ router.get('/reviews', validate({ query: reviewQuerySchema }), asyncHandler(cont
 router.patch('/reviews/:id', validate({ body: adminReviewSchema }), asyncHandler(controller.moderateReview));
 router.get('/returns', validate({ query: returnQuerySchema }), asyncHandler(controller.listReturns));
 router.patch('/returns/:id', validate({ body: adminReturnSchema }), asyncHandler(controller.updateReturn));
+router.get('/newsletter/subscribers', validate({ query: newsletterSubscriberQuerySchema }), asyncHandler(newsletterController.listSubscribers));
 router.get('/complaints', validate({ query: listComplaintsQuerySchema }), asyncHandler(complaintController.listAdmin));
 router.get('/complaints/:reference', validate({ params: complaintReferenceSchema }), asyncHandler(complaintController.getAdmin));
 router.patch(

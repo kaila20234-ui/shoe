@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { resolveAssetUrl } from '../lib/assetUrl';
 import { cartQueryKey, loadCart } from '../../customer/guestCart';
@@ -9,7 +10,9 @@ export function CustomerLayout() {
   const { user, logout } = useAuth('customer');
   const navigate = useNavigate();
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const [newsletterSubscribed, setNewsletterSubscribed] = useState(false);
+  const [newsletterEmail, setNewsletterEmail] = useState('');
+  const [newsletterStatus, setNewsletterStatus] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle');
+  const [newsletterMessage, setNewsletterMessage] = useState('');
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const cartQuery = useQuery({
     queryKey: cartQueryKey(user?.role === 'customer' ? user.id : undefined),
@@ -125,23 +128,42 @@ export function CustomerLayout() {
             <span className="shared-footer__eyebrow">The latest drop</span>
             <h2>Good shoes. Good news.</h2>
             <p>Join our list for new arrivals and special offers.</p>
-            {newsletterSubscribed ? (
-              <div className="shared-footer__success" role="status">You're on the list. Welcome!</div>
+            {newsletterStatus === 'success' ? (
+              <div className="shared-footer__success" role="status">{newsletterMessage}</div>
             ) : (
               <form
                 className="shared-footer__form"
-                onSubmit={(event) => {
+                onSubmit={async (event) => {
                   event.preventDefault();
-                  setNewsletterSubscribed(true);
+                  setNewsletterStatus('submitting');
+                  setNewsletterMessage('');
+                  try {
+                    await api.post('/newsletter/subscribe', { email: newsletterEmail });
+                    setNewsletterEmail('');
+                    setNewsletterMessage("You're on the list. Welcome!");
+                    setNewsletterStatus('success');
+                  } catch (error) {
+                    setNewsletterMessage(error instanceof Error ? error.message : 'Unable to subscribe right now. Please try again.');
+                    setNewsletterStatus('error');
+                  }
                 }}
               >
                 <label className="sr-only" htmlFor="footer-email">Email address</label>
-                <input id="footer-email" name="email" type="email" placeholder="Email address" required />
-                <button type="submit" aria-label="Subscribe">
+                <input
+                  id="footer-email"
+                  name="email"
+                  type="email"
+                  placeholder="Email address"
+                  value={newsletterEmail}
+                  onChange={(event) => setNewsletterEmail(event.target.value)}
+                  required
+                />
+                <button type="submit" aria-label="Subscribe" disabled={newsletterStatus === 'submitting'}>
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
                 </button>
               </form>
             )}
+            {newsletterStatus === 'error' && <p className="shared-footer__newsletter-error" role="alert">{newsletterMessage}</p>}
           </div>
         </div>
         <div className="shared-footer__bottom">

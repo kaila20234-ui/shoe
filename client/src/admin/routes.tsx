@@ -14,6 +14,7 @@ import { AuditLogsPage } from './pages/AuditLogsPage';
 import { OrderDetailPage } from './pages/OrderDetailPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
 import { MaintenancePage } from './pages/MaintenancePage';
+import { SubscribersPage } from './pages/SubscribersPage';
 
 export const adminRoutes: RouteObject[] = [
   { index: true, element: <DashboardPage /> },
@@ -23,6 +24,7 @@ export const adminRoutes: RouteObject[] = [
   { path: 'orders', element: <OrdersPage /> },
   { path: 'orders/:id', element: <OrderDetailPage /> },
   { path: 'customers', element: <CustomersPage /> },
+  { path: 'subscribers', element: <SubscribersPage /> },
   { path: 'team', element: <AdminUsersPage /> },
   { path: 'inventory', element: <InventoryPage /> },
   { path: 'discounts', element: <DiscountsPage /> },

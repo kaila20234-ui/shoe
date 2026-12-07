@@ -1,6 +1,6 @@
 # Shoe Store
 
-An online shoe store with a customer storefront, admin dashboard, and Node.js/Express API backed by MongoDB. Customers can browse products, check out as guests or signed-in users, and pay through Paystack. Admins manage the catalog, orders, stock, discounts, delivery zones, and returns.
+An online shoe store with a customer storefront, admin dashboard, and Node.js/Express API backed by MongoDB. Customers can browse products, check out as guests or signed-in users, and pay through Paystack. Admins manage the catalog, orders, stock, discounts, delivery zones, returns, and newsletter subscribers.
 
 ## Tech stack
 
