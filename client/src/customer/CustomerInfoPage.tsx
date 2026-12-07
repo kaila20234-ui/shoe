@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { customerApi } from './api';
 import { formatNaira } from '../shared/lib/format';
 import { ComplaintForm } from './complaints';
+import { usePublicStoreSettings } from '../shared/settings';
 
 export type CustomerInfoPageKey =
   | 'contact'
@@ -35,25 +36,28 @@ const pageDetails: Record<CustomerInfoPageKey, { title: string; intro: string }>
 };
 
 function ContactDetails() {
+  const settings = usePublicStoreSettings();
+  const email = settings.data?.supportEmail;
+  const phone = settings.data?.supportPhone;
+  const address = settings.data?.supportAddress;
+  if (settings.isError) {
+    return <p className="info-contact-note" role="alert">Store contact details could not be loaded. Please try again later.</p>;
+  }
   return (
     <>
       <div className="info-contact-grid">
         <article className="info-card">
           <span className="info-card__label">Email</span>
           <h2>Send us a message</h2>
-          <a href="mailto:support@example.com">support@example.com</a>
+          {email ? <a href={`mailto:${email}`}>{email}</a> : <p>Customer support email has not been added yet.</p>}
           <p>For order questions, include your order number if you have one.</p>
         </article>
         <article className="info-card">
           <span className="info-card__label">Phone</span>
           <h2>Call our team</h2>
-          <a href="tel:+23498765432">+234 987 654 32</a>
-          <p>Support hours: [Add support hours]</p>
+          {phone ? <a href={`tel:${phone}`}>{phone}</a> : <p>Customer support phone has not been added yet.</p>}
+          {address && <p>{address}</p>}
         </article>
-        <p className="info-contact-note">
-          The email, phone number, and support hours above are placeholders. Replace them with
-          your verified customer-service details before launch.
-        </p>
       </div>
       <ComplaintForm />
     </>
@@ -147,6 +151,11 @@ function ReturnsInfo() {
 }
 
 function FrequentlyAskedQuestions() {
+  const settings = usePublicStoreSettings();
+  const methods = [
+    ...(settings.data?.payments.paystack ? ['online payment through Paystack'] : []),
+    ...(settings.data?.payments.payOnDelivery ? ['pay on delivery'] : []),
+  ];
   return (
     <div className="info-faq-list">
       <details>
@@ -159,7 +168,7 @@ function FrequentlyAskedQuestions() {
       </details>
       <details>
         <summary>Which payment methods can I use?</summary>
-        <p>Checkout currently offers online payment through Paystack and pay on delivery.</p>
+        <p>{settings.isLoading ? 'Loading available payment methods…' : settings.isError ? 'Payment availability could not be loaded. Please check at checkout.' : methods.length ? `Checkout currently offers ${methods.join(' and ')}.` : 'No payment methods are currently available. Please contact the store.'}</p>
       </details>
       <details>
         <summary>Where can I see my order status?</summary>
@@ -260,6 +269,7 @@ function PrivacyPolicy() {
 
 export function CustomerInfoPage({ page }: { page: CustomerInfoPageKey }) {
   const details = pageDetails[page];
+  const storeSettings = usePublicStoreSettings();
 
   return (
     <div className="storefront-page info-page">
@@ -267,7 +277,7 @@ export function CustomerInfoPage({ page }: { page: CustomerInfoPageKey }) {
         <Link to="/">Home</Link><span aria-hidden="true">/</span><span>{details.title}</span>
       </nav>
       <header className="info-page__header">
-        <span className="section-eyebrow">Shoe Store · Customer service</span>
+        <span className="section-eyebrow">{storeSettings.data?.storeName ?? 'Shoe Store'} · Customer service</span>
         <h1>{details.title}</h1>
         <p>{details.intro}</p>
         {page === 'contact' && (

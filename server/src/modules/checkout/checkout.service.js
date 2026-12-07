@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
-import { Cart, DeliveryZone, Discount, Order, Product, Transaction, User } from '../../models/index.js';
+import { Cart, DeliveryZone, Discount, Order, Product, StoreSettings, Transaction, User } from '../../models/index.js';
 import ApiError from '../../utils/ApiError.js';
 import { sendMail } from '../../utils/mailer.js';
 import { reserveDiscountUse, getApplicableDiscount, releaseDiscountUseForOrder } from '../discounts/discounts.service.js';
@@ -34,6 +34,13 @@ async function rollbackStock(items) {
 }
 
 export async function createCheckout(userId, input) {
+  const storeSettings = await StoreSettings.findById('store');
+  const selectedPaymentEnabled = input.paymentMethod === 'paystack'
+    ? storeSettings?.paystackEnabled !== false
+    : storeSettings?.payOnDeliveryEnabled !== false;
+  if (!selectedPaymentEnabled) {
+    throw new ApiError(400, 'VALIDATION_ERROR', 'This payment method is currently unavailable');
+  }
   const cart = userId ? await Cart.findOne({ userId }) : null;
   const cartItems = userId ? cart?.items : input.items;
   if (!cartItems?.length) throw new ApiError(400, 'VALIDATION_ERROR', 'Cart is empty');

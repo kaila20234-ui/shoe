@@ -21,6 +21,7 @@ import returnsRouter from './modules/returns/returns.routes.js';
 import reviewsRouter from './modules/reviews/reviews.routes.js';
 import usersRouter from './modules/users/users.routes.js';
 import wishlistRouter from './modules/wishlist/wishlist.routes.js';
+import settingsRouter from './modules/settings/settings.routes.js';
 
 const router = Router();
 router.get('/health', (_req, res) => res.json({ status: 'ok' }));
@@ -28,6 +29,7 @@ router.get('/maintenance/status', asyncHandler(async (_req, res) => {
   const setting = await MaintenanceSetting.findById('store');
   return ok(res, { enabled: Boolean(setting?.enabled) });
 }));
+router.use('/settings', settingsRouter);
 router.use('/auth', authRouter);
 router.use('/users', usersRouter);
 router.use('/products', reviewsRouter);

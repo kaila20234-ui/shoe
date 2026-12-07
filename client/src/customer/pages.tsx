@@ -15,6 +15,7 @@ import type {
   ShippingAddress,
 } from '../shared/types';
 import { customerApi, type ProductQuery } from './api';
+import { usePublicStoreSettings } from '../shared/settings';
 
 const LazyProductViewer3D = lazy(() => import('./ProductViewer3D'));
 
@@ -575,6 +576,7 @@ export function CartPage() {
 
 export function CheckoutPage() {
   const { user, isLoading: authLoading } = useAuth('customer');
+  const storeSettings = usePublicStoreSettings();
   const navigate = useNavigate();
   const location = useLocation();
   const client = useQueryClient();
@@ -590,6 +592,8 @@ export function CheckoutPage() {
   const cart = useQuery({ queryKey: cartKey, queryFn: () => loadCart(user?.id) });
   const addresses = useQuery({ queryKey: ['addresses'], queryFn: customerApi.addresses, enabled: !!user, initialData: user ? undefined : [] });
   const zones = useQuery({ queryKey: ['delivery-zones'], queryFn: customerApi.deliveryZones });
+  const paystackEnabled = storeSettings.data?.payments.paystack ?? true;
+  const payOnDeliveryEnabled = storeSettings.data?.payments.payOnDelivery ?? true;
   const savedAddress = addresses.data?.find((address) => address.id === addressId);
   const usingNewAddress = newAddress || !addresses.data?.length;
   const deliveryState = (usingNewAddress ? shipping.state : savedAddress?.state ?? '').trim();
@@ -610,6 +614,13 @@ export function CheckoutPage() {
   useEffect(() => {
     if (zoneId && !activeZones.some((zone) => zone.id === zoneId)) setZoneId('');
   }, [activeZones, zoneId]);
+  useEffect(() => {
+    if (paymentMethod === 'paystack' && !paystackEnabled && payOnDeliveryEnabled) {
+      setPaymentMethod('pay_on_delivery');
+    } else if (paymentMethod === 'pay_on_delivery' && !payOnDeliveryEnabled && paystackEnabled) {
+      setPaymentMethod('paystack');
+    }
+  }, [payOnDeliveryEnabled, paystackEnabled, paymentMethod]);
   const mutation = useMutation({
     mutationFn: () => customerApi.checkout({
       ...(user ? (usingNewAddress ? { shippingAddress: shipping } : { addressId }) : {
@@ -636,8 +647,8 @@ export function CheckoutPage() {
       void client.invalidateQueries({ queryKey: cartKey });
     },
   });
-  if (authLoading || cart.isLoading || addresses.isLoading || zones.isLoading) return <Loading />;
-  if (cart.isError || addresses.isError || zones.isError) return <PageError message="Checkout details could not be loaded. Please try again." />;
+  if (authLoading || cart.isLoading || addresses.isLoading || zones.isLoading || storeSettings.isLoading) return <Loading />;
+  if (cart.isError || addresses.isError || zones.isError || storeSettings.isError) return <PageError message="Checkout details could not be loaded. Please try again." />;
   const selectedZone = activeZones.find((zone) => zone.id === zoneId);
   const zoneMatchesAddress = Boolean(deliveryState && selectedZone?.states.some(
     (state) => state.trim().toLowerCase() === deliveryState.toLowerCase(),
@@ -656,7 +667,7 @@ export function CheckoutPage() {
           {usingNewAddress && <div className="mt-3 grid gap-3 sm:grid-cols-2">{(['recipient', 'phone', 'street', 'city', 'state', 'landmark'] as const).map((field) => <label key={field} className={field === 'street' ? 'sm:col-span-2' : ''}>{field === 'recipient' ? 'Recipient' : field.charAt(0).toUpperCase() + field.slice(1)}<Input required={field !== 'landmark'} value={shipping[field] ?? ''} onChange={(event) => setShipping((value) => ({ ...value, [field]: event.target.value }))} /></label>)}</div>}
         </section>
         <section className="checkout-section"><h2 className="mb-3 text-xl font-bold">Delivery option</h2><Select required value={zoneId} onChange={(event) => setZoneId(event.target.value)}><option value="">Choose your delivery zone</option>{activeZones.map((zone) => <option key={zone.id} value={zone.id}>{zone.name} · {formatNaira(zone.fee)} · {zone.estimatedDays}</option>)}</Select><p className="mt-2 text-sm text-gray-500">{!deliveryState ? 'Enter a state to confirm this delivery option.' : !selectedZone ? 'Choose a delivery zone for your address.' : zoneMatchesAddress ? 'Delivery option available for this state.' : `This zone does not cover ${deliveryState}. Choose another zone or address.`}</p></section>
-        <section className="checkout-section"><h2 className="mb-3 text-xl font-bold">Payment method</h2><div className="payment-options"><label className={paymentMethod === 'paystack' ? 'is-selected' : ''}><input type="radio" name="payment" checked={paymentMethod === 'paystack'} onChange={() => setPaymentMethod('paystack')} /><span><strong>Pay online</strong><small>Secure checkout with Paystack</small></span></label><label className={paymentMethod === 'pay_on_delivery' ? 'is-selected' : ''}><input type="radio" name="payment" checked={paymentMethod === 'pay_on_delivery'} onChange={() => setPaymentMethod('pay_on_delivery')} /><span><strong>Pay on delivery</strong><small>Pay when your order arrives</small></span></label></div></section>
+        <section className="checkout-section"><h2 className="mb-3 text-xl font-bold">Payment method</h2>{paystackEnabled || payOnDeliveryEnabled ? <div className="payment-options">{paystackEnabled && <label className={paymentMethod === 'paystack' ? 'is-selected' : ''}><input type="radio" name="payment" checked={paymentMethod === 'paystack'} onChange={() => setPaymentMethod('paystack')} /><span><strong>Pay online</strong><small>Secure checkout with Paystack</small></span></label>}{payOnDeliveryEnabled && <label className={paymentMethod === 'pay_on_delivery' ? 'is-selected' : ''}><input type="radio" name="payment" checked={paymentMethod === 'pay_on_delivery'} onChange={() => setPaymentMethod('pay_on_delivery')} /><span><strong>Pay on delivery</strong><small>Pay when your order arrives</small></span></label>}</div> : <PageError message="No payment methods are currently available. Please contact the store." />}</section>
       </div>
       <aside className="checkout-summary customer-panel">
         <p className="section-eyebrow">Order summary</p>
@@ -669,7 +680,7 @@ export function CheckoutPage() {
           <p><span>Delivery</span><span>{selectedZone ? formatNaira(selectedZone.fee) : 'Choose a zone'}</span></p>
           <p className="checkout-total"><strong>Total</strong><strong>{formatNaira(subtotal - (discount.data?.discountAmount ?? 0) + (selectedZone?.fee ?? 0))}</strong></p>
         </div>
-        <Button type="submit" disabled={mutation.isPending || !selectedZone || !zoneMatchesAddress || discount.isLoading} className="storefront-submit">{mutation.isPending ? 'Placing your order…' : 'Place order securely'}</Button>
+        <Button type="submit" disabled={mutation.isPending || !selectedZone || !zoneMatchesAddress || discount.isLoading || (!paystackEnabled && !payOnDeliveryEnabled)} className="storefront-submit">{mutation.isPending ? 'Placing your order…' : 'Place order securely'}</Button>
         {mutation.isError && <PageError message={mutation.error instanceof Error ? mutation.error.message : 'We could not place your order. Please try again.'} />}
         <p className="checkout-reassurance">Your payment details are protected. Your shoes are just around the corner.</p>
       </aside>
@@ -987,12 +998,13 @@ function NavigateAfterLogin({ role, from }: { role: string; from: LoginReturn | 
 
 export function RegisterPage() {
   const { register, user } = useAuth('customer');
+  const storeSettings = usePublicStoreSettings();
   const navigate = useNavigate();
   const location = useLocation();
   const [fields, setFields] = useState({ name: '', email: '', phone: '', password: '' });
   const [error, setError] = useState('');
   if (user) return <NavigateAfterLogin role={user.role} from={location.state as LoginReturn | null} />;
-  return <div className="storefront-page"><div className="customer-auth-card"><span className="section-eyebrow">Start somewhere lovely</span><PageTitle>Create your account</PageTitle><form className="space-y-4" onSubmit={async (event) => { event.preventDefault(); setError(''); try { const result = await register({ ...fields, phone: fields.phone.trim() || undefined }); navigate('/verify-email', { state: { email: result.email } }); } catch { setError('We could not create your account. Check your details and try again.'); } }}><label>Name<Input required minLength={2} autoComplete="name" value={fields.name} onChange={(event) => setFields((v) => ({ ...v, name: event.target.value }))} /></label><label>Email<Input required type="email" autoComplete="email" value={fields.email} onChange={(event) => setFields((v) => ({ ...v, email: event.target.value }))} /></label><label>Phone number (optional)<Input type="tel" autoComplete="tel" placeholder="+234 803 123 4567" value={fields.phone} onChange={(event) => setFields((v) => ({ ...v, phone: event.target.value }))} /></label><label>Password<Input required minLength={8} type="password" autoComplete="new-password" value={fields.password} onChange={(event) => setFields((v) => ({ ...v, password: event.target.value }))} /></label>{error && <PageError message={error} />}<Button type="submit" className="storefront-submit">Create account</Button></form><p className="mt-4 text-sm">Already have an account? <Link to="/login" className="underline">Sign in</Link></p><p className="mt-2 text-sm"><Link to="/verify-email" className="underline">Resend verification email</Link></p></div></div>;
+  return <div className="storefront-page"><div className="customer-auth-card"><span className="section-eyebrow">Start somewhere lovely</span><PageTitle>Create your account</PageTitle>{storeSettings.data?.customerRegistrationEnabled === false ? <><PageError message="New customer registrations are currently paused." /><p className="mt-4 text-sm">Already have an account? <Link to="/login" className="underline">Sign in</Link></p></> : <><form className="space-y-4" onSubmit={async (event) => { event.preventDefault(); setError(''); try { const result = await register({ ...fields, phone: fields.phone.trim() || undefined }); navigate('/verify-email', { state: { email: result.email } }); } catch (registrationError) { setError(registrationError instanceof Error ? registrationError.message : 'We could not create your account. Check your details and try again.'); } }}><label>Name<Input required minLength={2} autoComplete="name" value={fields.name} onChange={(event) => setFields((v) => ({ ...v, name: event.target.value }))} /></label><label>Email<Input required type="email" autoComplete="email" value={fields.email} onChange={(event) => setFields((v) => ({ ...v, email: event.target.value }))} /></label><label>Phone number (optional)<Input type="tel" autoComplete="tel" placeholder="+234 803 123 4567" value={fields.phone} onChange={(event) => setFields((v) => ({ ...v, phone: event.target.value }))} /></label><label>Password<Input required minLength={8} type="password" autoComplete="new-password" value={fields.password} onChange={(event) => setFields((v) => ({ ...v, password: event.target.value }))} /></label>{error && <PageError message={error} />}<Button type="submit" className="storefront-submit">Create account</Button></form><p className="mt-4 text-sm">Already have an account? <Link to="/login" className="underline">Sign in</Link></p><p className="mt-2 text-sm"><Link to="/verify-email" className="underline">Resend verification email</Link></p></>}</div></div>;
 }
 
 export function VerifyEmailPage() {

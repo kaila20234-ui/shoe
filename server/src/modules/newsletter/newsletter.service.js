@@ -1,7 +1,12 @@
-import { NewsletterSubscriber } from '../../models/index.js';
+import { NewsletterSubscriber, StoreSettings } from '../../models/index.js';
+import ApiError from '../../utils/ApiError.js';
 import { buildMeta, parsePagination } from '../../utils/paginate.js';
 
 export async function subscribe(email) {
+  const storeSettings = await StoreSettings.findById('store');
+  if (storeSettings?.newsletterEnabled === false) {
+    throw new ApiError(403, 'FORBIDDEN', 'Newsletter signups are currently paused');
+  }
   try {
     await NewsletterSubscriber.updateOne(
       { email },

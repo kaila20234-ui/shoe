@@ -78,6 +78,8 @@ node src/scripts/e2e-smoke.js
 
 In local development, the exact `sk_test_local_simulated` secret uses the built-in simulated Paystack flow. No Paystack network request is made; payment verification succeeds locally, and webhooks can be exercised by the tests or smoke script. The server's expiry job runs every five minutes; it expires unpaid Paystack orders older than `PENDING_PAYMENT_EXPIRATION_MINUTES` (30 minutes by default) and releases their reserved stock and discount use.
 
+Admins can update public store contact details, payment availability, newsletter signup, and customer registration under **Admin → Settings**. Payment keys and SMTP credentials remain server environment variables. Account verification, password reset, and order emails are always enabled.
+
 In production, set real Paystack secret and public keys and `NODE_ENV=production`. Configure the webhook in the Paystack dashboard to deliver events to:
 
 ```text

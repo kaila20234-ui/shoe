@@ -5,6 +5,7 @@ import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { resolveAssetUrl } from '../lib/assetUrl';
 import { cartQueryKey, loadCart } from '../../customer/guestCart';
+import { usePublicStoreSettings } from '../settings';
 
 export function CustomerLayout() {
   const { user, logout } = useAuth('customer');
@@ -13,6 +14,7 @@ export function CustomerLayout() {
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterStatus, setNewsletterStatus] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle');
   const [newsletterMessage, setNewsletterMessage] = useState('');
+  const storeSettings = usePublicStoreSettings();
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const cartQuery = useQuery({
     queryKey: cartQueryKey(user?.role === 'customer' ? user.id : undefined),
@@ -39,7 +41,7 @@ export function CustomerLayout() {
     <div className="shared-layout">
       <header className="shared-nav">
         <div className="shared-nav-inner">
-          <Link className="shared-brand" to="/">SHOE STORE</Link>
+          <Link className="shared-brand" to="/">{storeSettings.data?.storeName ?? 'SHOE STORE'}</Link>
           <nav className="shared-nav-links" aria-label="Main navigation">
             <NavLink to="/shop">Shop</NavLink>
             <NavLink to="/shop?audience=men">Men</NavLink>
@@ -88,7 +90,7 @@ export function CustomerLayout() {
       <footer className="shared-footer">
         <div className="shared-footer__main">
           <div className="shared-footer__brand">
-            <Link className="shared-footer__brand-name" to="/">SHOE STORE</Link>
+            <Link className="shared-footer__brand-name" to="/">{storeSettings.data?.storeName ?? 'SHOE STORE'}</Link>
             <p>Thoughtfully selected footwear for every step, every style, and every day.</p>
             <div className="shared-footer__social" aria-label="Social links">
               <a href="https://www.instagram.com/" target="_blank" rel="noreferrer" aria-label="Instagram">
@@ -128,7 +130,9 @@ export function CustomerLayout() {
             <span className="shared-footer__eyebrow">The latest drop</span>
             <h2>Good shoes. Good news.</h2>
             <p>Join our list for new arrivals and special offers.</p>
-            {newsletterStatus === 'success' ? (
+            {storeSettings.data?.newsletterEnabled === false ? (
+              <div className="shared-footer__success" role="status">Newsletter signups are currently paused.</div>
+            ) : newsletterStatus === 'success' ? (
               <div className="shared-footer__success" role="status">{newsletterMessage}</div>
             ) : (
               <form
@@ -167,7 +171,7 @@ export function CustomerLayout() {
           </div>
         </div>
         <div className="shared-footer__bottom">
-          <span>&copy; {new Date().getFullYear()} Shoe Store. All rights reserved.</span>
+          <span>&copy; {new Date().getFullYear()} {storeSettings.data?.storeName ?? 'Shoe Store'}. All rights reserved.</span>
           <div>
             <Link to="/privacy-policy">Privacy Policy</Link>
             <span>Terms</span>

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { Cart, DeliveryZone, Discount, Order, Product, Transaction, User } from '../../models/index.js';
+import { Cart, DeliveryZone, Discount, Order, Product, StoreSettings, Transaction, User } from '../../models/index.js';
 import { createCheckout, failPendingPayment } from './checkout.service.js';
 
 const checkoutInput = {
@@ -29,6 +29,7 @@ function setupCheckoutMocks(t, { createOrder } = {}) {
     variants: [{ sku: 'SHOE-42', size: 42, color: 'Black', stock: 5 }],
   };
   const stockUpdates = [];
+  t.mock.method(StoreSettings, 'findById', async () => null);
   t.mock.method(Cart, 'findOne', async () => cart);
   t.mock.method(DeliveryZone, 'findOne', async () => ({ states: ['Lagos'], fee: 500 }));
   t.mock.method(User, 'findById', async () => ({ id: 'customer-1', name: 'Customer', email: 'customer@example.com' }));
@@ -44,6 +45,18 @@ function setupCheckoutMocks(t, { createOrder } = {}) {
   t.mock.method(console, 'info', () => {});
   return { cart, stockUpdates };
 }
+
+test('createCheckout rejects a payment method disabled in store settings before reserving stock', async (t) => {
+  t.mock.method(StoreSettings, 'findById', async () => ({ payOnDeliveryEnabled: false }));
+  const cartLookup = t.mock.method(Cart, 'findOne', async () => null);
+
+  await assert.rejects(
+    createCheckout('customer-1', checkoutInput),
+    (error) => error.status === 400 && /payment method is currently unavailable/i.test(error.message),
+  );
+
+  assert.equal(cartLookup.mock.callCount(), 0);
+});
 
 test('createCheckout reserves stock and returns an order', async (t) => {
   const { cart, stockUpdates } = setupCheckoutMocks(t);

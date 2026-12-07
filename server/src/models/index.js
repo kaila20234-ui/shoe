@@ -284,6 +284,18 @@ const newsletterSubscriberSchema = new mongoose.Schema({
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
 }, documentOptions);
 
+const storeSettingsSchema = new mongoose.Schema({
+  _id: { type: String, default: 'store' },
+  storeName: { type: String, default: 'SHOE STORE', trim: true, maxlength: 100 },
+  supportEmail: { type: String, default: '', lowercase: true, trim: true, maxlength: 254 },
+  supportPhone: { type: String, default: '', trim: true, maxlength: 40 },
+  supportAddress: { type: String, default: '', trim: true, maxlength: 300 },
+  paystackEnabled: { type: Boolean, default: true },
+  payOnDeliveryEnabled: { type: Boolean, default: true },
+  newsletterEnabled: { type: Boolean, default: true },
+  customerRegistrationEnabled: { type: Boolean, default: true },
+}, documentOptions);
+
 export const User = mongoose.models.User || mongoose.model('User', userSchema);
 export const Product = mongoose.models.Product || mongoose.model('Product', productSchema);
 export const Cart = mongoose.models.Cart || mongoose.model('Cart', cartSchema);
@@ -298,3 +310,5 @@ export const AuditLog = mongoose.models.AuditLog || mongoose.model('AuditLog', a
 export const MaintenanceSetting = mongoose.models.MaintenanceSetting || mongoose.model('MaintenanceSetting', maintenanceSettingSchema);
 export const NewsletterSubscriber = mongoose.models.NewsletterSubscriber
   || mongoose.model('NewsletterSubscriber', newsletterSubscriberSchema);
+export const StoreSettings = mongoose.models.StoreSettings
+  || mongoose.model('StoreSettings', storeSettingsSchema);

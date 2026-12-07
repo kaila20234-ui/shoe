@@ -13,6 +13,8 @@ import {
 import { newsletterSubscriberQuerySchema } from '../newsletter/newsletter.schemas.js';
 import * as complaintController from '../complaints/complaints.controller.js';
 import * as newsletterController from '../newsletter/newsletter.controller.js';
+import * as settingsController from '../settings/settings.controller.js';
+import { storeSettingsPatchSchema } from '../settings/settings.schemas.js';
 import {
   adminComplaintMessageSchema,
   complaintReferenceSchema,
@@ -24,6 +26,8 @@ const imageUpload = createImageUpload('products');
 
 const router = Router();
 router.get('/dashboard/summary', asyncHandler(controller.dashboard));
+router.get('/settings', asyncHandler(settingsController.getAdminSettings));
+router.patch('/settings', validate({ body: storeSettingsPatchSchema }), asyncHandler(settingsController.updateAdminSettings));
 router.get('/settings/maintenance', asyncHandler(controller.getMaintenanceMode));
 router.patch('/settings/maintenance', validate({ body: maintenanceModeSchema }), asyncHandler(controller.setMaintenanceMode));
 router.get('/products', asyncHandler(controller.listProducts));

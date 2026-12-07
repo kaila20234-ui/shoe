@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { User } from '../../models/index.js';
+import { StoreSettings, User } from '../../models/index.js';
 import { config } from '../../config/env.js';
 import ApiError from '../../utils/ApiError.js';
 import { sendMail } from '../../utils/mailer.js';
@@ -31,6 +31,10 @@ function emailVerificationMessage(email, token) {
 
 export async function register(input) {
   const { name, email, password, phone } = registerSchema.parse(input);
+  const storeSettings = await StoreSettings.findById('store');
+  if (storeSettings?.customerRegistrationEnabled === false) {
+    throw new ApiError(403, 'FORBIDDEN', 'Customer registration is currently unavailable');
+  }
   if (await User.exists({ email })) {
     await resendVerification(email);
     return { email };

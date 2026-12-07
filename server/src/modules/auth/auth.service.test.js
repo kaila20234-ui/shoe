@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { test } from 'node:test';
-import { User } from '../../models/index.js';
+import { StoreSettings, User } from '../../models/index.js';
 import { login } from './auth.controller.js';
 import { register, resendVerification, verifyEmail } from './auth.service.js';
 
@@ -25,6 +25,7 @@ test('registration creates a pending account and does not issue a session', asyn
   });
   t.mock.method(console, 'info', () => {});
 
+  t.mock.method(StoreSettings, 'findById', async () => null);
   t.mock.method(User, 'exists', async () => null);
   const create = t.mock.method(User, 'create', async (user) => ({ email: user.email }));
   const result = await register({
@@ -39,6 +40,23 @@ test('registration creates a pending account and does not issue a session', asyn
   assert.equal(typeof createdUser.emailVerificationTokenHash, 'string');
   assert.equal(createdUser.emailVerificationTokenHash.length, 64);
   assert.equal(createdUser.phone, undefined);
+});
+
+test('customer registration can be paused by an admin without creating an account', async (t) => {
+  t.mock.method(StoreSettings, 'findById', async () => ({ customerRegistrationEnabled: false }));
+  const create = t.mock.method(User, 'create', async () => {
+    throw new Error('registration should stop before account creation');
+  });
+
+  await assert.rejects(
+    register({
+      name: 'Customer',
+      email: 'customer@example.com',
+      password: 'password123',
+    }),
+    (error) => error.status === 403 && /registration is currently unavailable/i.test(error.message),
+  );
+  assert.equal(create.mock.callCount(), 0);
 });
 
 test('email verification marks the account verified and is safe to repeat', async (t) => {
