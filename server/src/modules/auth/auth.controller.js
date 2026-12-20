@@ -4,6 +4,8 @@ import { User } from '../../models/index.js';
 import ApiError from '../../utils/ApiError.js';
 import { ok } from '../../utils/respond.js';
 import { logAudit } from '../../utils/audit.js';
+import { config } from '../../config/env.js';
+import { findConsumedRefreshToken, rememberConsumedRefreshToken } from '../../utils/redis.js';
 import {
   createMfaSetupUrl,
   decryptMfaSecret,
@@ -71,6 +73,20 @@ function cookieValue(req, name) {
   const entry = (req.get('cookie') || '').split(';').map((part) => part.trim())
     .find((part) => part.startsWith(`${name}=`));
   return entry ? entry.slice(name.length + 1) : '';
+}
+
+function requireClientOrigin(req) {
+  const expectedOrigin = new URL(config.clientUrl).origin;
+  const supplied = [req.get('origin'), req.get('referer')].filter(Boolean);
+  if (!supplied.length || supplied.some((value) => {
+    try {
+      return new URL(value).origin !== expectedOrigin;
+    } catch {
+      return true;
+    }
+  })) {
+    throw new ApiError(403, 'FORBIDDEN', 'Request origin is not allowed');
+  }
 }
 
 async function establishSession(user, res, session = user.role === 'customer' ? 'customer' : 'staff') {
@@ -226,20 +242,89 @@ export async function staffLogin(req, res) {
   return ok(res, await establishSession(user, res, 'staff'));
 }
 
-async function refreshSession(req, res, session) {
+const redisRefreshTokenStore = {
+  remember: rememberConsumedRefreshToken,
+  find: findConsumedRefreshToken,
+};
+
+export async function refreshSession(req, res, session, tokenStore = redisRefreshTokenStore) {
+  requireClientOrigin(req);
   const fields = refreshFields(session);
   const token = cookieValue(req, refreshCookieName(session));
   if (!token) throw new ApiError(401, 'UNAUTHENTICATED', 'Refresh session is required');
+  const oldHash = createHash('sha256').update(token).digest('hex');
+  const now = new Date();
+  const roleFilter = session === 'staff' ? { $in: ['admin', 'owner'] } : 'customer';
   const user = await User.findOne({
-    [fields.hash]: createHash('sha256').update(token).digest('hex'),
+    [fields.hash]: oldHash,
     [fields.expires]: { $gt: new Date() },
-    role: session === 'staff' ? { $in: ['admin', 'owner'] } : 'customer',
+    role: roleFilter,
   });
   if (!user || !user.isActive) {
+    const consumed = await tokenStore.find(oldHash);
+    if (consumed?.session === session && consumed.userId) {
+      await User.findOneAndUpdate(
+        { _id: consumed.userId, role: roleFilter },
+        {
+          $inc: { tokenVersion: 1 },
+          $unset: {
+            [fields.hash]: 1,
+            [fields.expires]: 1,
+          },
+        },
+        { new: true },
+      );
+    }
     clearRefreshCookie(res, session);
     throw new ApiError(401, 'UNAUTHENTICATED', 'Refresh session is invalid or expired');
   }
-  return ok(res, await establishSession(user, res, session));
+
+  const lifetimeMs = session === 'staff' ? 8 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000;
+  const refreshToken = randomBytes(32).toString('base64url');
+  const nextExpiry = new Date(now.getTime() + lifetimeMs);
+  await tokenStore.remember(oldHash, {
+    userId: String(user.id),
+    session,
+  }, Math.max(1, user[fields.expires].getTime() - now.getTime()));
+  const rotatedUser = await User.findOneAndUpdate(
+    {
+      _id: user._id,
+      [fields.hash]: oldHash,
+      [fields.expires]: { $gt: now },
+      role: roleFilter,
+      isActive: true,
+    },
+    {
+      $set: {
+        [fields.hash]: createHash('sha256').update(refreshToken).digest('hex'),
+        [fields.expires]: nextExpiry,
+      },
+    },
+    { new: true },
+  );
+  if (!rotatedUser) {
+    const consumed = await tokenStore.find(oldHash);
+    if (consumed?.session === session && consumed.userId) {
+      await User.findOneAndUpdate(
+        { _id: consumed.userId, role: roleFilter },
+        {
+          $inc: { tokenVersion: 1 },
+          $unset: {
+            [fields.hash]: 1,
+            [fields.expires]: 1,
+          },
+        },
+        { new: true },
+      );
+    }
+    clearRefreshCookie(res, session);
+    throw new ApiError(401, 'UNAUTHENTICATED', 'Refresh session is invalid or expired');
+  }
+  setRefreshCookie(res, session, refreshToken, lifetimeMs);
+  return ok(res, {
+    token: createAccessToken(rotatedUser, session === 'staff' ? '5m' : '15m'),
+    user: publicUser(rotatedUser),
+  });
 }
 
 export async function refresh(req, res) {
@@ -251,6 +336,7 @@ export async function staffRefresh(req, res) {
 }
 
 async function revokeSession(req, res, session) {
+  requireClientOrigin(req);
   const fields = refreshFields(session);
   const token = cookieValue(req, refreshCookieName(session));
   if (token) {
@@ -259,10 +345,8 @@ async function revokeSession(req, res, session) {
     });
     if (user) {
       user.tokenVersion = (user.tokenVersion ?? 0) + 1;
-      user.customerRefreshTokenHash = undefined;
-      user.customerRefreshTokenExpiresAt = undefined;
-      user.staffRefreshTokenHash = undefined;
-      user.staffRefreshTokenExpiresAt = undefined;
+      user[fields.hash] = undefined;
+      user[fields.expires] = undefined;
       await user.save();
     }
   }

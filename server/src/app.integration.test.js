@@ -118,6 +118,14 @@ test('Express Paystack webhook rejects a bad signature', async () => {
   assert.equal(response.status, 401);
 });
 
+test('refresh and logout endpoints are POST-only', async (t) => {
+  t.mock.method(MaintenanceSetting, 'findById', async () => ({ enabled: false }));
+  const refreshResponse = await fetch(`${origin}/api/auth/refresh`);
+  const logoutResponse = await fetch(`${origin}/api/auth/logout`);
+  assert.equal(refreshResponse.status, 404);
+  assert.equal(logoutResponse.status, 404);
+});
+
 test('Content Security Policy permits same-origin Draco assets and Draco workers', async () => {
   const response = await fetch(`${origin}/api/health`);
   const policy = response.headers.get('content-security-policy');

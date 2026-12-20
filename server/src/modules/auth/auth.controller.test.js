@@ -3,9 +3,17 @@ import { createHash } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { test } from 'node:test';
+import { config } from '../../config/env.js';
 import { User } from '../../models/index.js';
 import { encryptMfaSecret, generateMfaSecret } from './mfa.js';
-import { forgotPassword, login, refresh, staffLogin } from './auth.controller.js';
+import {
+  forgotPassword,
+  login,
+  logout,
+  refreshSession,
+  staffLogin,
+  staffLogout,
+} from './auth.controller.js';
 
 function responseRecorder() {
   return {
@@ -43,6 +51,7 @@ test('login stores rotating refresh tokens in secure HttpOnly cookies and return
 
   const user = {
     id: 'customer-session-test',
+    _id: 'customer-session-test',
     role: 'customer',
     email: 'customer@example.com',
     emailVerified: true,
@@ -59,6 +68,34 @@ test('login stores rotating refresh tokens in secure HttpOnly cookies and return
     return Promise.resolve(
       filter.customerRefreshTokenHash === user.customerRefreshTokenHash ? user : null,
     );
+  });
+  t.mock.method(User, 'findOneAndUpdate', async (filter, update) => {
+    if (update.$inc?.tokenVersion) {
+      user.tokenVersion += update.$inc.tokenVersion;
+      user.customerRefreshTokenHash = undefined;
+      user.customerRefreshTokenExpiresAt = undefined;
+      return user;
+    }
+    if (filter.customerRefreshTokenHash !== user.customerRefreshTokenHash) return null;
+    Object.assign(user, update.$set);
+    return user;
+  });
+  const consumedTokens = new Map();
+  const tokenStore = {
+    async remember(hash, metadata) {
+      consumedTokens.set(hash, metadata);
+    },
+    async find(hash) {
+      return consumedTokens.get(hash) ?? null;
+    },
+  };
+  const request = (cookie) => ({
+    get: (name) => {
+      if (name === 'origin') return new URL(config.clientUrl).origin;
+      if (name === 'cookie') return `shoestore_customer_refresh=${cookie}`;
+      return undefined;
+    },
+    body: { token: 'body-token-must-be-ignored' },
   });
 
   const loginResponse = responseRecorder();
@@ -79,19 +116,19 @@ test('login stores rotating refresh tokens in secure HttpOnly cookies and return
   assert.equal(loginResponse.body.data.user.id, user.id);
 
   const refreshResponse = responseRecorder();
-  await refresh(
-    { get: () => `shoestore_customer_refresh=${firstCookie.value}` },
-    refreshResponse,
-  );
+  await refreshSession(request(firstCookie.value), refreshResponse, 'customer', tokenStore);
   assert.notEqual(refreshResponse.cookies[0].value, firstCookie.value);
   assert.equal(
     user.customerRefreshTokenHash,
     createHash('sha256').update(refreshResponse.cookies[0].value).digest('hex'),
   );
   await assert.rejects(
-    refresh({ get: () => `shoestore_customer_refresh=${firstCookie.value}` }, responseRecorder()),
+    refreshSession(request(firstCookie.value), responseRecorder(), 'customer', tokenStore),
     (error) => error.status === 401,
   );
+  assert.equal(user.tokenVersion, 1);
+  assert.equal(user.customerRefreshTokenHash, undefined);
+  assert.equal(refreshResponse.body.data.user.id, user.id);
 });
 
 test('staff login requires TOTP and starts enrollment before issuing a session', async (t) => {
@@ -167,6 +204,87 @@ test('invalid staff MFA codes use the generic login failure response', async (t)
     staffLogin({ body: { email: user.email, password: 'correct-password', mfaCode: 'not-a-code' } }, responseRecorder()),
     (error) => error.status === 401 && error.message === 'Email or password is incorrect',
   );
+});
+
+test('refresh rejects mismatched and missing origins before reading session credentials', async () => {
+  const badOriginRequest = {
+    get: (name) => name === 'origin' ? 'https://attacker.example' : undefined,
+  };
+  await assert.rejects(
+    refreshSession(badOriginRequest, responseRecorder(), 'customer', {}),
+    (error) => error.status === 403,
+  );
+  await assert.rejects(
+    refreshSession({ get: () => undefined }, responseRecorder(), 'customer', {}),
+    (error) => error.status === 403,
+  );
+  await assert.rejects(
+    refreshSession({
+      body: { token: 'body-token-must-not-be-used' },
+      get: (name) => name === 'referer' ? `${config.clientUrl}/login` : undefined,
+    }, responseRecorder(), 'customer', {}),
+    (error) => error.status === 401,
+  );
+});
+
+test('logout checks origin and invalidates only the matching refresh hash', async (t) => {
+  const user = {
+    id: 'logout-session-test',
+    tokenVersion: 3,
+    customerRefreshTokenHash: createHash('sha256').update('customer-token').digest('hex'),
+    customerRefreshTokenExpiresAt: new Date(Date.now() + 60_000),
+    staffRefreshTokenHash: createHash('sha256').update('staff-token').digest('hex'),
+    staffRefreshTokenExpiresAt: new Date(Date.now() + 60_000),
+    async save() {},
+  };
+  t.mock.method(User, 'findOne', async (filter) => (
+    (filter.customerRefreshTokenHash
+      && filter.customerRefreshTokenHash === user.customerRefreshTokenHash)
+    || (filter.staffRefreshTokenHash
+      && filter.staffRefreshTokenHash === user.staffRefreshTokenHash)
+      ? user
+      : null
+  ));
+  const response = responseRecorder();
+
+  await logout({
+    get: (name) => {
+      if (name === 'origin') return new URL(config.clientUrl).origin;
+      if (name === 'cookie') return 'shoestore_customer_refresh=customer-token';
+      return undefined;
+    },
+  }, response);
+
+  assert.equal(user.tokenVersion, 4);
+  assert.equal(user.customerRefreshTokenHash, undefined);
+  assert.equal(user.customerRefreshTokenExpiresAt, undefined);
+  assert.ok(user.staffRefreshTokenHash);
+  assert.ok(user.staffRefreshTokenExpiresAt);
+  assert.equal(response.clearedCookie.name, 'shoestore_customer_refresh');
+
+  await assert.rejects(
+    staffLogout({
+      get: (name) => {
+        if (name === 'origin') return 'https://attacker.example';
+        if (name === 'cookie') return 'shoestore_staff_refresh=staff-token';
+        return undefined;
+      },
+    }, responseRecorder()),
+    (error) => error.status === 403,
+  );
+
+  const staffResponse = responseRecorder();
+  await staffLogout({
+    get: (name) => {
+      if (name === 'origin') return new URL(config.clientUrl).origin;
+      if (name === 'cookie') return 'shoestore_staff_refresh=staff-token';
+      return undefined;
+    },
+  }, staffResponse);
+  assert.equal(user.tokenVersion, 5);
+  assert.equal(user.staffRefreshTokenHash, undefined);
+  assert.equal(user.staffRefreshTokenExpiresAt, undefined);
+  assert.equal(staffResponse.clearedCookie.name, 'shoestore_staff_refresh');
 });
 
 test('forgot-password responds before account lookup and email delivery complete', async (t) => {

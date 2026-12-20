@@ -42,6 +42,28 @@ export async function decrementRateLimit(key) {
   ));
 }
 
+export async function rememberConsumedRefreshToken(tokenHash, { userId, session }, ttlMs) {
+  if (client.status !== 'ready') {
+    if (!connecting) connecting = client.connect().finally(() => { connecting = undefined; });
+    await connecting;
+  }
+  await client.set(
+    `refresh-reuse:${tokenHash}`,
+    JSON.stringify({ userId, session }),
+    'PX',
+    Math.max(1, ttlMs),
+  );
+}
+
+export async function findConsumedRefreshToken(tokenHash) {
+  if (client.status !== 'ready') {
+    if (!connecting) connecting = client.connect().finally(() => { connecting = undefined; });
+    await connecting;
+  }
+  const consumed = await client.get(`refresh-reuse:${tokenHash}`);
+  return consumed ? JSON.parse(consumed) : null;
+}
+
 export async function closeRedis() {
   if (client.status === 'ready') await client.quit();
 }
