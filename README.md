@@ -103,6 +103,8 @@ Admins can enable or disable maintenance mode from **Admin → Maintenance mode*
 - Set `NODE_ENV=production` and use strong, unique secrets.
 - Configure real Paystack keys and the webhook URL above.
 - Set `CLIENT_URL` to the exact HTTPS storefront origin and serve the app and uploaded/model assets over HTTPS.
+- Before deploying the client, replace `https://YOUR-API-DOMAIN` in `client/vercel.json` with the exact HTTPS API origin. The production CSP intentionally allows no external model/CDN hosts; if required, add each reviewed host to the CSP and `MODEL_URL_ALLOWED_HOSTS`. Set `CORS_ALLOWED_ORIGINS` only for additional exact HTTPS storefront origins.
+- `client/vercel.json` applies the production CSP, HSTS, no-referrer, nosniff, and Permissions-Policy headers. The API independently enforces its CSP/CORS policy and serves uploads with a restrictive CSP; GLB downloads are attachments and only UUID-named uploads receive long-lived caching.
 - Configure SMTP for email verification. If the previous version created a unique phone index in your database, run `npm run db:drop-phone-unique-index` once from `server/`.
 - Expired, unverified customer accounts are automatically removed by the hourly cleanup job.
 - Use a production MongoDB URI and configure regular database backups.

@@ -13,15 +13,20 @@ a { color: inherit; }
 .shared-heading p { margin: 7px 0 0; color: #68736c; }
 .shared-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; }
 .shared-card { background: white; border: 1px solid #e6ebe7; border-radius: 16px; padding: 20px; box-shadow: 0 8px 26px #162c1d08; }
+.shared-card--spaced { margin-top: 18px; }
 .shared-card h2, .shared-card h3 { margin: 0 0 14px; }
 .shared-muted { color: #66726a; }
 .shared-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 18px 0; }
 .shared-field { display: grid; gap: 6px; min-width: 145px; }
+.shared-field--search { flex: 1 1 200px; }
 .shared-field label { color: #536057; font-size: .82rem; font-weight: 600; }
 .shared-chart { width: 100%; height: 300px; margin-top: 12px; }
 .shared-inline { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.shared-inline--spread { justify-content: space-between; }
+.shared-inline--strong { font-weight: 750; }
 .shared-total { font-size: 1.8rem; font-weight: 750; margin-top: 8px; }
 .shared-stack { display: grid; gap: 14px; }
+.shared-stack--totals { max-width: 360px; margin: 18px 0 0 auto; }
 .shared-list { display: grid; gap: 10px; padding: 0; list-style: none; }
 .shared-list li { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid #edf0ed; }
 .shared-error { color: #9c2c2c; padding: 12px; background: #fff1f0; border-radius: 10px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }

@@ -35,6 +35,10 @@ export const config = {
     .map((host) => host.trim().toLowerCase())
     .filter(Boolean),
   clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
+  extraCorsOrigins: (process.env.CORS_ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean),
   mailFrom: process.env.MAIL_FROM || 'Shoe Store <no-reply@shoestore.test>',
   smtp: {
     host: process.env.SMTP_HOST,
@@ -64,6 +68,21 @@ export function validateEnvironment(env = process.env) {
       clientUrl = new URL(env.CLIENT_URL);
     } catch {
       throw new Error('CLIENT_URL must be a valid absolute URL');
+    }
+    for (const origin of (env.CORS_ALLOWED_ORIGINS || '').split(',').map((value) => value.trim()).filter(Boolean)) {
+      let parsedOrigin;
+      try {
+        parsedOrigin = new URL(origin);
+      } catch {
+        throw new Error('CORS_ALLOWED_ORIGINS must contain comma-separated origins');
+      }
+      if (origin.includes('*')
+        || parsedOrigin.origin !== origin
+        || parsedOrigin.username
+        || parsedOrigin.password
+        || (env.NODE_ENV === 'production' && parsedOrigin.protocol !== 'https:')) {
+        throw new Error('CORS_ALLOWED_ORIGINS must contain exact origins without paths or credentials');
+      }
     }
     for (const host of (env.MODEL_URL_ALLOWED_HOSTS || '').split(',').map((value) => value.trim()).filter(Boolean)) {
       let parsedHost;

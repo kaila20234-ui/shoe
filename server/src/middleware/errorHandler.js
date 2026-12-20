@@ -25,6 +25,10 @@ export function errorHandler(error, _req, res, _next) {
     status = 409;
     code = 'CONFLICT';
     message = 'A record with this value already exists';
+  } else if (error?.type === 'entity.too.large' || error?.status === 413) {
+    status = 413;
+    code = 'PAYLOAD_TOO_LARGE';
+    message = 'Request payload is too large';
   } else if (error?.type === 'entity.parse.failed') {
     status = 400;
     code = 'VALIDATION_ERROR';

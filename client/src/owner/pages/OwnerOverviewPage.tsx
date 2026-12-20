@@ -51,7 +51,7 @@ export function OwnerOverviewPage() {
           <Kpi label="Refunds" value={formatNaira(summary.totals.refunds)} />
           <Kpi label="Average order value" value={formatNaira(summary.totals.averageOrderValue)} />
         </section>
-        <section className="shared-card" style={{ marginTop: 18 }}>
+        <section className="shared-card shared-card--spaced">
           <h2>Revenue and orders</h2>
           <div className="shared-chart">
             <ResponsiveContainer width="100%" height="100%">
@@ -68,7 +68,7 @@ export function OwnerOverviewPage() {
           </div>
         </section>
       </>}
-      <section className="shared-card" style={{ marginTop: 18 }}>
+      <section className="shared-card shared-card--spaced">
         <h2>Top products</h2>
         {productsQuery.isLoading && <LoadingState label="Loading top products" />}
         {productsQuery.isError && <QueryError error={productsQuery.error} retry={() => void productsQuery.refetch()} />}

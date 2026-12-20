@@ -3,9 +3,10 @@ import { createHmac } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import { after, before, test } from 'node:test';
-import { unlink } from 'node:fs/promises';
+import { unlink, writeFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import app from './app.js';
+import { config } from './config/env.js';
 import { uploadsDirectory } from './config/uploads.js';
 import { AuditLog, MaintenanceSetting, Order, Transaction, User } from './models/index.js';
 import { protectedRouteGroups } from './routes.js';
@@ -34,6 +35,20 @@ before(async () => {
     server.once('error', reject);
   });
   origin = `http://127.0.0.1:${server.address().port}`;
+});
+
+test('non-UUID uploads do not receive long-lived cache headers', async () => {
+  const fileName = 'legacy-model-test.glb';
+  const filePath = resolve(uploadsDirectory, 'models', fileName);
+  await writeFile(filePath, Buffer.from('not a GLB'));
+  try {
+    const response = await fetch(`${origin}/uploads/models/${fileName}`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('cache-control'), /max-age=0/);
+    assert.doesNotMatch(response.headers.get('cache-control'), /immutable/);
+  } finally {
+    await unlink(filePath);
+  }
 });
 
 after(async () => {
@@ -126,13 +141,56 @@ test('refresh and logout endpoints are POST-only', async (t) => {
   assert.equal(logoutResponse.status, 404);
 });
 
+test('JSON bodies over 100 KB return a generic 413 response', async () => {
+  const body = JSON.stringify({ email: 'customer@example.com', padding: 'x'.repeat(110 * 1024) });
+  const response = await fetch(`${origin}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body,
+  });
+  const result = await response.json();
+
+  assert.equal(response.status, 413);
+  assert.equal(result.error.code, 'PAYLOAD_TOO_LARGE');
+  assert.equal(JSON.stringify(result).includes('stack'), false);
+});
+
+test('CORS permits only configured origins and credentials', async () => {
+  const allowedOrigin = new URL(config.clientUrl).origin;
+  const allowed = await fetch(`${origin}/api/health`, { headers: { origin: allowedOrigin } });
+  assert.equal(allowed.headers.get('access-control-allow-origin'), allowedOrigin);
+  assert.equal(allowed.headers.get('access-control-allow-credentials'), 'true');
+
+  const denied = await fetch(`${origin}/api/health`, { headers: { origin: 'https://attacker.example' } });
+  assert.equal(denied.status, 403);
+  assert.equal(denied.headers.get('access-control-allow-origin'), null);
+});
+
+test('unknown routes return 404 without exposing stack details', async () => {
+  const response = await fetch(`${origin}/not-a-real-endpoint`);
+  const result = await response.json();
+
+  assert.equal(response.status, 404);
+  assert.equal(result.error.code, 'NOT_FOUND');
+  assert.equal(JSON.stringify(result).includes('stack'), false);
+  assert.equal(JSON.stringify(result).includes('app.integration.test.js'), false);
+});
+
 test('Content Security Policy permits same-origin Draco assets and Draco workers', async () => {
   const response = await fetch(`${origin}/api/health`);
   const policy = response.headers.get('content-security-policy');
 
   assert.match(policy, /default-src 'self'/);
-  assert.match(policy, /script-src 'self' 'wasm-unsafe-eval'/);
+  assert.match(policy, /script-src 'self'/);
+  assert.doesNotMatch(policy, /unsafe-inline|unsafe-eval|wasm-unsafe-eval/);
+  assert.match(policy, /connect-src 'self' https:\/\/api\.paystack\.co https:\/\/checkout\.paystack\.com/);
+  assert.match(policy, /img-src 'self' data:/);
+  assert.match(policy, /style-src 'self'/);
   assert.match(policy, /worker-src 'self' blob:/);
+  assert.match(response.headers.get('strict-transport-security'), /includeSubDomains; preload/);
+  assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+  assert.match(response.headers.get('permissions-policy'), /camera=\(\)/);
+  assert.match(response.headers.get('permissions-policy'), /payment=\(\)/);
 });
 
 test('maintenance mode blocks storefront APIs and remains manageable by admins', async (t) => {
@@ -312,7 +370,7 @@ test('admin can upload and retrieve a valid GLB model', async (t) => {
   assert.match(result.data.url, /^\/uploads\/models\/[0-9a-f-]{36}\.glb$/i);
   const filePath = resolve(uploadsDirectory, 'models', basename(result.data.url));
   try {
-    const clientOrigin = 'http://localhost:5173';
+    const clientOrigin = new URL(config.clientUrl).origin;
     const apiResponse = await fetch(`${origin}/api/health`, {
       headers: { origin: clientOrigin },
     });
@@ -331,6 +389,9 @@ test('admin can upload and retrieve a valid GLB model', async (t) => {
     }
     assert.equal(storedResponse.headers.get('content-type'), 'model/gltf-binary');
     assert.equal(storedResponse.headers.get('x-content-type-options'), 'nosniff');
+    assert.match(storedResponse.headers.get('content-security-policy'), /default-src 'none'/);
+    assert.match(storedResponse.headers.get('content-disposition'), /^attachment;/);
+    assert.match(storedResponse.headers.get('cache-control'), /max-age=31536000/);
     assert.deepEqual(Buffer.from(await storedResponse.arrayBuffer()), content);
   } finally {
     await unlink(filePath);

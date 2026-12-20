@@ -69,7 +69,7 @@ export function OwnerReportsPage() {
           </div>
         </section>
       )}
-      <section className="shared-card" style={{ marginTop: 18 }}>
+      <section className="shared-card shared-card--spaced">
         <h2>Top products</h2>
         {productsQuery.isLoading && <LoadingState />}
         {productsQuery.isError && <QueryError error={productsQuery.error} retry={() => void productsQuery.refetch()} />}
@@ -79,7 +79,7 @@ export function OwnerReportsPage() {
           { key: 'revenue', header: 'Revenue', render: (item) => formatNaira(item.revenue) },
         ]} rows={productsQuery.data} getRowKey={(item) => item.productId} emptyMessage="No product sales for this period." />}
       </section>
-      <section className="shared-card" style={{ marginTop: 18 }}>
+      <section className="shared-card shared-card--spaced">
         <h2>Audit log</h2>
         <div className="shared-filters no-print">
           <div className="shared-field"><label htmlFor="audit-entity">Entity</label><Select id="audit-entity" value={entity} onChange={(event) => { setEntity(event.target.value); setPage(1); }}><option value="">All entities</option><option value="order">Order</option><option value="product">Product</option><option value="discount">Discount</option><option value="delivery_zone">Delivery zone</option><option value="review">Review</option><option value="return">Return</option><option value="user">User</option></Select></div>

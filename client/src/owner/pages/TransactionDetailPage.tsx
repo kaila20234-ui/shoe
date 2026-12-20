@@ -33,7 +33,7 @@ export function TransactionDetailPage() {
           <article className="shared-card"><span className="shared-muted">Amount</span><div className="shared-total">{formatNaira(detail.transaction.amount)}</div></article>
           <article className="shared-card"><span className="shared-muted">Payment method</span><h2>{detail.transaction.method.replace(/_/g, ' ')}</h2><span className="shared-muted">{formatDateTime(detail.transaction.createdAt)}</span></article>
         </section>
-        <section className="shared-card" style={{ marginTop: 18 }}>
+        <section className="shared-card shared-card--spaced">
           <h2>Order {detail.order.orderNumber}</h2>
           <div className="shared-grid">
             <div><strong>Customer</strong><p>{detail.order.customerName}<br />{detail.order.customerEmail}</p></div>
@@ -46,14 +46,14 @@ export function TransactionDetailPage() {
               <tbody>{detail.order.items.map((item) => <tr key={item.sku}><td>{item.name}<br /><small>{item.color}, size {item.size}</small></td><td>{item.sku}</td><td>{item.quantity}</td><td>{formatNaira(item.unitPrice)}</td><td>{formatNaira(item.unitPrice * item.quantity)}</td></tr>)}</tbody>
             </table>
           </div>
-          <div className="shared-stack" style={{ maxWidth: 360, margin: '18px 0 0 auto' }}>
+          <div className="shared-stack shared-stack--totals">
             <TotalRow label="Subtotal" amount={detail.order.subtotal} />
             <TotalRow label="Discount" amount={-detail.order.discountAmount} />
             <TotalRow label="Delivery" amount={detail.order.deliveryFee} />
             <TotalRow label="Total" amount={detail.order.total} strong />
           </div>
         </section>
-        <section className="shared-card" style={{ marginTop: 18 }}>
+        <section className="shared-card shared-card--spaced">
           <h2>Status history</h2>
           <ol className="shared-list">{detail.order.statusHistory.map((entry, index) => <li key={`${entry.status}-${entry.at}-${index}`}><span><strong>{entry.status.replace(/_/g, ' ')}</strong>{entry.note && <><br /><small>{entry.note}</small></>}</span><time>{formatDateTime(entry.at)}</time></li>)}</ol>
         </section>
@@ -63,5 +63,5 @@ export function TransactionDetailPage() {
 }
 
 function TotalRow({ label, amount, strong = false }: { label: string; amount: number; strong?: boolean }) {
-  return <div className="shared-inline" style={{ justifyContent: 'space-between', fontWeight: strong ? 750 : 400 }}><span>{label}</span><span>{formatNaira(amount)}</span></div>;
+  return <div className={`shared-inline shared-inline--spread${strong ? ' shared-inline--strong' : ''}`}><span>{label}</span><span>{formatNaira(amount)}</span></div>;
 }
