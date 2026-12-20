@@ -30,6 +30,6 @@ export const listComplaintsQuerySchema = z.object({
   status: z.enum(['submitted', 'in_review', 'awaiting_customer', 'resolved', 'closed']).optional(),
   category: z.enum(['order', 'delivery', 'payment', 'product', 'account', 'other']).optional(),
   q: z.string().trim().max(120).optional(),
-  page: z.coerce.number().int().positive().optional(),
+  page: z.coerce.number().int().positive().max(100000).optional(),
   limit: z.coerce.number().int().positive().max(100).optional(),
 });

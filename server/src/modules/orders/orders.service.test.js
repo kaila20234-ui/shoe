@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Order } from '../../models/index.js';
 import ApiError from '../../utils/ApiError.js';
-import { cancelCustomerOrder, changeOrderStatus } from './orders.service.js';
+import { cancelCustomerOrder, changeOrderStatus, getCustomerOrder } from './orders.service.js';
 
 const paidOrder = {
   _id: 'order-1',
@@ -50,6 +50,22 @@ test('customer cancellation changes status before refund and restores it on fail
 
   assert.equal(transition.mock.callCount(), 2);
   assert.equal(getCurrentStatus(), 'paid');
+});
+
+test('customer cannot access another customer order by ID', async (t) => {
+  let filter;
+  t.mock.method(Order, 'findOne', async (query) => {
+    filter = query;
+    return null;
+  });
+
+  await assert.rejects(getCustomerOrder('customer-a', '507f1f77bcf86cd799439012'), (error) => {
+    assert.ok(error instanceof ApiError);
+    assert.equal(error.status, 404);
+    return true;
+  });
+
+  assert.deepEqual(filter, { _id: '507f1f77bcf86cd799439012', customerId: 'customer-a' });
 });
 
 test('admin status change applies status before refund and restores it on failure', async (t) => {

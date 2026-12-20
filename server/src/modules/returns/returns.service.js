@@ -5,7 +5,7 @@ import { refundPayment } from '../payments/paystack.client.js';
 
 export async function createReturn(userId, input) {
   const order = await Order.findOne({ _id: input.orderId, customerId: String(userId), status: 'delivered' });
-  if (!order) throw new ApiError(400, 'VALIDATION_ERROR', 'A delivered order belonging to you is required');
+  if (!order) throw new ApiError(404, 'NOT_FOUND', 'Order not found');
   const existing = await ReturnRequest.find({ orderId: String(order.id), status: { $in: ['requested', 'approved', 'refunded'] } });
   for (const requested of input.items) {
     const purchased = order.items.filter((item) => item.sku === requested.sku)

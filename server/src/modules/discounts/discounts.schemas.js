@@ -1,12 +1,12 @@
 import { z } from 'zod';
 
 export const validateDiscountSchema = z.object({
-  code: z.string().trim().min(1).transform((value) => value.toUpperCase()),
+  code: z.string().trim().min(1).max(40).transform((value) => value.toUpperCase()),
   subtotal: z.number().int().min(0),
 });
 
 const discountFieldsSchema = z.object({
-  code: z.string().trim().min(1).transform((value) => value.toUpperCase()),
+  code: z.string().trim().min(1).max(40).transform((value) => value.toUpperCase()),
   type: z.enum(['percentage', 'fixed']),
   value: z.number().int().positive(),
   minSubtotal: z.number().int().min(0),

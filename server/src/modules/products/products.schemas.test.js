@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { config } from '../../config/env.js';
-import { productInputSchema, productPatchSchema } from './products.schemas.js';
+import { productIdSchema, productInputSchema, productPatchSchema, productQuerySchema } from './products.schemas.js';
 
 const product = {
   name: 'Test shoe',
@@ -61,4 +61,13 @@ test('product schemas allow clearing an optional model URL', () => {
 test('product schemas accept uploaded GLB model paths', () => {
   const modelUrl = '/uploads/models/123e4567-e89b-12d3-a456-426614174000.glb';
   assert.equal(productInputSchema.parse({ ...product, modelUrl }).modelUrl, modelUrl);
+});
+
+test('product routes validate IDs and cap free-text search fields', () => {
+  assert.equal(productIdSchema.safeParse({ id: '507f1f77bcf86cd799439011' }).success, true);
+  assert.equal(productIdSchema.safeParse({ id: 'mens-running-shoe' }).success, true);
+  assert.equal(productIdSchema.safeParse({ id: 'invalid/product' }).success, false);
+  assert.equal(productQuerySchema.safeParse({ q: 'x'.repeat(120) }).success, true);
+  assert.equal(productQuerySchema.safeParse({ q: 'x'.repeat(121) }).success, false);
+  assert.equal(productInputSchema.safeParse({ ...product, description: 'x'.repeat(5001) }).success, false);
 });

@@ -1,3 +1,3 @@
-import { z } from 'zod';
+import { productIdParamsSchema } from '../../utils/validationSchemas.js';
 
-export const productIdSchema = z.object({ productId: z.string().min(1) });
+export const productIdSchema = productIdParamsSchema;

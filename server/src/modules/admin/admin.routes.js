@@ -9,6 +9,7 @@ import {
   adminProductCreateSchema, adminProductPatchSchema, adminZoneSchema, adminDiscountSchema,
   adminDiscountPatchSchema, adminOrderStatusSchema, adminReviewSchema, adminReturnSchema, adminOrderListSchema,
   maintenanceModeSchema, stockSchema, lowStockQuerySchema, reviewQuerySchema, returnQuerySchema,
+  adminProductListSchema, adminObjectIdParamsSchema,
 } from './admin.schemas.js';
 import { newsletterSubscriberQuerySchema } from '../newsletter/newsletter.schemas.js';
 import * as complaintController from '../complaints/complaints.controller.js';
@@ -30,11 +31,11 @@ router.get('/settings', asyncHandler(settingsController.getAdminSettings));
 router.patch('/settings', validate({ body: storeSettingsPatchSchema }), asyncHandler(settingsController.updateAdminSettings));
 router.get('/settings/maintenance', asyncHandler(controller.getMaintenanceMode));
 router.patch('/settings/maintenance', validate({ body: maintenanceModeSchema }), asyncHandler(controller.setMaintenanceMode));
-router.get('/products', asyncHandler(controller.listProducts));
+router.get('/products', validate({ query: adminProductListSchema }), asyncHandler(controller.listProducts));
 router.post('/products', validate({ body: adminProductCreateSchema }), asyncHandler(controller.createProduct));
-router.patch('/products/:id', validate({ body: adminProductPatchSchema }), asyncHandler(controller.updateProduct));
-router.delete('/products/:id', asyncHandler(controller.deleteProduct));
-router.patch('/products/:id/stock', validate({ body: stockSchema }), asyncHandler(controller.updateStock));
+router.patch('/products/:id', validate({ params: adminObjectIdParamsSchema, body: adminProductPatchSchema }), asyncHandler(controller.updateProduct));
+router.delete('/products/:id', validate({ params: adminObjectIdParamsSchema }), asyncHandler(controller.deleteProduct));
+router.patch('/products/:id/stock', validate({ params: adminObjectIdParamsSchema, body: stockSchema }), asyncHandler(controller.updateStock));
 router.get('/inventory/low-stock', validate({ query: lowStockQuerySchema }), asyncHandler(controller.lowStock));
 router.post('/uploads/image', imageUpload.single('image'), (req, _res, next) => {
   if (!req.file) return next(new ApiError(400, 'VALIDATION_ERROR', 'Image file is required'));
@@ -46,20 +47,20 @@ router.post('/uploads/model', uploadGlb, asyncHandler(async (req, res) => {
   return controller.uploadModel(req, res);
 }));
 router.get('/orders', validate({ query: adminOrderListSchema }), asyncHandler(controller.listOrders));
-router.get('/orders/:id', asyncHandler(controller.getOrder));
-router.patch('/orders/:id/status', validate({ body: adminOrderStatusSchema }), asyncHandler(controller.changeOrderStatus));
+router.get('/orders/:id', validate({ params: adminObjectIdParamsSchema }), asyncHandler(controller.getOrder));
+router.patch('/orders/:id/status', validate({ params: adminObjectIdParamsSchema, body: adminOrderStatusSchema }), asyncHandler(controller.changeOrderStatus));
 router.get('/delivery-zones', asyncHandler(controller.listZones));
 router.post('/delivery-zones', validate({ body: adminZoneSchema }), asyncHandler(controller.createZone));
-router.patch('/delivery-zones/:id', validate({ body: adminZoneSchema.partial() }), asyncHandler(controller.updateZone));
-router.delete('/delivery-zones/:id', asyncHandler(controller.deleteZone));
+router.patch('/delivery-zones/:id', validate({ params: adminObjectIdParamsSchema, body: adminZoneSchema.partial() }), asyncHandler(controller.updateZone));
+router.delete('/delivery-zones/:id', validate({ params: adminObjectIdParamsSchema }), asyncHandler(controller.deleteZone));
 router.get('/discounts', asyncHandler(controller.listDiscounts));
 router.post('/discounts', validate({ body: adminDiscountSchema }), asyncHandler(controller.createDiscount));
-router.patch('/discounts/:id', validate({ body: adminDiscountPatchSchema }), asyncHandler(controller.updateDiscount));
-router.delete('/discounts/:id', asyncHandler(controller.deleteDiscount));
+router.patch('/discounts/:id', validate({ params: adminObjectIdParamsSchema, body: adminDiscountPatchSchema }), asyncHandler(controller.updateDiscount));
+router.delete('/discounts/:id', validate({ params: adminObjectIdParamsSchema }), asyncHandler(controller.deleteDiscount));
 router.get('/reviews', validate({ query: reviewQuerySchema }), asyncHandler(controller.listReviews));
-router.patch('/reviews/:id', validate({ body: adminReviewSchema }), asyncHandler(controller.moderateReview));
+router.patch('/reviews/:id', validate({ params: adminObjectIdParamsSchema, body: adminReviewSchema }), asyncHandler(controller.moderateReview));
 router.get('/returns', validate({ query: returnQuerySchema }), asyncHandler(controller.listReturns));
-router.patch('/returns/:id', validate({ body: adminReturnSchema }), asyncHandler(controller.updateReturn));
+router.patch('/returns/:id', validate({ params: adminObjectIdParamsSchema, body: adminReturnSchema }), asyncHandler(controller.updateReturn));
 router.get('/newsletter/subscribers', validate({ query: newsletterSubscriberQuerySchema }), asyncHandler(newsletterController.listSubscribers));
 router.get('/complaints', validate({ query: listComplaintsQuerySchema }), asyncHandler(complaintController.listAdmin));
 router.get('/complaints/:reference', validate({ params: complaintReferenceSchema }), asyncHandler(complaintController.getAdmin));

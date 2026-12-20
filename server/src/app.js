@@ -6,6 +6,7 @@ import { uploadsDirectory } from './config/uploads.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { enforceMaintenanceMode } from './middleware/maintenance.js';
 import { requestRateLimit } from './middleware/rateLimit.js';
+import { sanitizeMongoOperators } from './middleware/sanitizeMongoOperators.js';
 import { config } from './config/env.js';
 import routes from './routes.js';
 import asyncHandler from './utils/asyncHandler.js';
@@ -78,6 +79,7 @@ app.use('/api/complaints', (req, res, next) => {
 });
 app.use('/api/payments/paystack/webhook', express.raw({ type: 'application/json', limit: '1mb' }));
 app.use(express.json({ limit: '100kb' }));
+app.use(sanitizeMongoOperators);
 app.use('/api', asyncHandler(enforceMaintenanceMode));
 app.use('/uploads', express.static(uploadsDirectory, {
   dotfiles: 'deny',

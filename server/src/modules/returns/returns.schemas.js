@@ -1,9 +1,10 @@
 import { z } from 'zod';
+import { objectIdSchema } from '../../utils/validationSchemas.js';
 
 export const createReturnSchema = z.object({
-  orderId: z.string().min(1),
+  orderId: objectIdSchema,
   items: z.array(z.object({
-    sku: z.string().trim().min(1),
+    sku: z.string().trim().min(1).max(80),
     quantity: z.number().int().positive(),
   })).min(1),
   reason: z.string().trim().min(1).max(2000),

@@ -142,6 +142,19 @@ test('refresh and logout endpoints are POST-only', async (t) => {
   assert.equal(logoutResponse.status, 404);
 });
 
+test('malformed product IDs and payment references are rejected before database access', async (t) => {
+  t.mock.method(MaintenanceSetting, 'findById', async () => ({ enabled: false }));
+  const productResponse = await fetch(`${origin}/api/products/not_a_valid_slug`);
+  const paymentResponse = await fetch(`${origin}/api/payments/guest-verify/not-a-reference`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{}',
+  });
+
+  assert.equal(productResponse.status, 400);
+  assert.equal(paymentResponse.status, 400);
+});
+
 test('guest payment verification reads its access token only from the scoped cookie', async (t) => {
   t.mock.method(MaintenanceSetting, 'findById', async () => ({ enabled: false }));
   const reference = 'SS-20261114-10203';
