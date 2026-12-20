@@ -1,6 +1,7 @@
-import { AuditLog, Order, Transaction } from '../../models/index.js';
+import { AuditLog, Order, Transaction, User } from '../../models/index.js';
 import { buildMeta, parsePagination } from '../../utils/paginate.js';
 import ApiError from '../../utils/ApiError.js';
+import { logAudit } from '../../utils/audit.js';
 
 function transactionFilter(query) {
   const filter = {};
@@ -165,4 +166,20 @@ export async function listAuditLogs(query) {
     AuditLog.countDocuments(filter),
   ]);
   return { items, meta: buildMeta(page, limit, total) };
+}
+
+export async function clearStaffAccountLockout(req, staffId) {
+  const staff = await User.findOneAndUpdate(
+    { _id: staffId, role: { $in: ['admin', 'owner'] } },
+    { $set: { loginFailureCount: 0 }, $unset: { loginLockedUntil: 1 } },
+    { new: true },
+  );
+  if (!staff) throw new ApiError(404, 'NOT_FOUND', 'Staff account not found');
+  await logAudit(req, {
+    action: 'staff.lockout.clear',
+    entity: 'user',
+    entityId: staff.id,
+    meta: { role: staff.role },
+  });
+  return { id: staff.id, loginFailureCount: staff.loginFailureCount };
 }

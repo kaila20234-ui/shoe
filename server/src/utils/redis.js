@@ -28,6 +28,20 @@ export async function incrementRateLimit(key, windowMs) {
   return { count: Number(count), ttl: Number(ttl) };
 }
 
+export async function decrementRateLimit(key) {
+  if (client.status !== 'ready') {
+    if (!connecting) connecting = client.connect().finally(() => { connecting = undefined; });
+    await connecting;
+  }
+  return Number(await client.eval(
+    `local count = tonumber(redis.call('GET', KEYS[1]) or '0')
+     if count > 0 then return redis.call('DECR', KEYS[1]) end
+     return 0`,
+    1,
+    key,
+  ));
+}
+
 export async function closeRedis() {
   if (client.status === 'ready') await client.quit();
 }

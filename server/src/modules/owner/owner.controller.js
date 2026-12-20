@@ -47,3 +47,7 @@ export async function auditLogs(req, res) {
   const result = await service.listAuditLogs(req.query);
   return ok(res, result.items, { meta: result.meta });
 }
+
+export async function clearStaffLockout(req, res) {
+  return ok(res, await service.clearStaffAccountLockout(req, req.params.id));
+}

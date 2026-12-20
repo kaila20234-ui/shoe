@@ -14,7 +14,7 @@ import deliveryRouter from './modules/delivery/delivery.routes.js';
 import discountsRouter from './modules/discounts/discounts.routes.js';
 import newsletterRouter from './modules/newsletter/newsletter.routes.js';
 import ordersRouter from './modules/orders/orders.routes.js';
-import ownerRouter, { auditLogsRouter } from './modules/owner/owner.routes.js';
+import ownerRouter, { auditLogsRouter, staffRecoveryRouter } from './modules/owner/owner.routes.js';
 import paymentsRouter from './modules/payments/payments.routes.js';
 import productsRouter from './modules/products/products.routes.js';
 import returnsRouter from './modules/returns/returns.routes.js';
@@ -47,6 +47,7 @@ router.use('/returns', returnsRouter);
 export const protectedRouteGroups = [
   { prefix: '/admin', router: adminUsersRouter, roles: ['admin'] },
   { prefix: '/admin', router: adminRouter, roles: ['admin'] },
+  { prefix: '/owner/staff', router: staffRecoveryRouter, roles: ['owner'] },
   { prefix: '/owner', router: ownerRouter, roles: ['owner', 'admin'], middleware: [readOnlyResource] },
   { prefix: '/audit-logs', router: auditLogsRouter, roles: ['owner', 'admin'], middleware: [readOnlyResource] },
 ];

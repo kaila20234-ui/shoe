@@ -4,7 +4,7 @@ import asyncHandler from '../../utils/asyncHandler.js';
 import * as controller from './owner.controller.js';
 import {
   transactionQuerySchema, transactionExportSchema, reportQuerySchema,
-  topProductsQuerySchema, auditQuerySchema,
+  topProductsQuerySchema, auditQuerySchema, clearStaffLockoutParamsSchema,
 } from './owner.schemas.js';
 
 const ownerRouter = Router();
@@ -16,5 +16,12 @@ ownerRouter.get('/reports/top-products', validate({ query: topProductsQuerySchem
 
 export const auditLogsRouter = Router();
 auditLogsRouter.get('/', validate({ query: auditQuerySchema }), asyncHandler(controller.auditLogs));
+
+export const staffRecoveryRouter = Router();
+staffRecoveryRouter.post(
+  '/:id/clear-lockout',
+  validate({ params: clearStaffLockoutParamsSchema }),
+  asyncHandler(controller.clearStaffLockout),
+);
 
 export default ownerRouter;

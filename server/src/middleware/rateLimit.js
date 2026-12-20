@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { incrementRateLimit } from '../utils/redis.js';
+import { decrementRateLimit, incrementRateLimit } from '../utils/redis.js';
 import ApiError from '../utils/ApiError.js';
 
 export function requestRateLimit({
@@ -25,6 +25,45 @@ export function requestRateLimit({
     } catch (error) {
       console.error('Redis-backed rate limit failed:', error);
       return next(new ApiError(503, 'INTERNAL', 'Request protection is temporarily unavailable'));
+    }
+  };
+}
+
+export function failedLoginRateLimit({
+  windowMs = 15 * 60 * 1000,
+  max = 5,
+  message = 'Too many sign-in attempts for this account; try again later',
+  increment = incrementRateLimit,
+  decrement = decrementRateLimit,
+} = {}) {
+  return async (req, res, next) => {
+    try {
+      const email = String(req.body.email).trim().toLowerCase();
+      const identifier = createHash('sha256')
+        .update(`${req.ip}:${email}`)
+        .digest('hex');
+      const key = `failed-login:${identifier}`;
+      const { count, ttl } = await increment(key, windowMs);
+      if (count > max) {
+        res.setHeader('Retry-After', String(Math.max(1, Math.ceil(ttl / 1000))));
+        return res.status(429).json({
+          success: false,
+          error: { code: 'CONFLICT', message },
+        });
+      }
+
+      res.once('finish', async () => {
+        if (res.statusCode === 401) return;
+        try {
+          await decrement(key);
+        } catch (error) {
+          console.error('Unable to update failed-login rate limit:', error);
+        }
+      });
+      return next();
+    } catch (error) {
+      console.error('Failed-login rate limit failed:', error);
+      return next(new ApiError(503, 'INTERNAL', 'Sign-in protection is temporarily unavailable'));
     }
   };
 }

@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { test } from 'node:test';
 import { User } from '../../models/index.js';
+import { encryptMfaSecret, generateMfaSecret } from './mfa.js';
 import { forgotPassword, login, refresh, staffLogin } from './auth.controller.js';
 
 function responseRecorder() {
@@ -129,6 +130,43 @@ test('staff login requires TOTP and starts enrollment before issuing a session',
   assert.equal(secondResponse.body.data.mfaRequired, true);
   assert.equal(secondResponse.body.data.token, undefined);
   assert.equal(secondResponse.cookies.length, 0);
+});
+
+test('invalid staff MFA codes use the generic login failure response', async (t) => {
+  const previousSecret = process.env.MFA_ENCRYPTION_KEY;
+  process.env.MFA_ENCRYPTION_KEY = 'test-key-with-at-least-thirty-two-bytes';
+  t.after(() => {
+    if (previousSecret === undefined) delete process.env.MFA_ENCRYPTION_KEY;
+    else process.env.MFA_ENCRYPTION_KEY = previousSecret;
+  });
+
+  const user = {
+    id: 'staff-mfa-failure-test',
+    _id: 'staff-mfa-failure-test',
+    role: 'admin',
+    email: 'admin@example.com',
+    emailVerified: true,
+    isActive: true,
+    staffMfaEnabled: true,
+    staffMfaSecretEncrypted: encryptMfaSecret(generateMfaSecret()),
+    loginFailureCount: 0,
+    passwordHash: await bcrypt.hash('correct-password', 4),
+    async save() {},
+    toJSON() {
+      return { id: this.id, role: this.role, email: this.email };
+    },
+  };
+  t.mock.method(User, 'findOne', () => ({ select: async () => user }));
+  t.mock.method(User, 'findByIdAndUpdate', async () => ({
+    loginFailureCount: 1,
+    loginLockedUntil: undefined,
+  }));
+  t.mock.method(console, 'error', () => {});
+
+  await assert.rejects(
+    staffLogin({ body: { email: user.email, password: 'correct-password', mfaCode: 'not-a-code' } }, responseRecorder()),
+    (error) => error.status === 401 && error.message === 'Email or password is incorrect',
+  );
 });
 
 test('forgot-password responds before account lookup and email delivery complete', async (t) => {

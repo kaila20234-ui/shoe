@@ -227,22 +227,40 @@ test('every registered admin and owner route enforces its staff role', async (t)
   t.mock.method(console, 'error', () => {});
   const requests = protectedRouteRequests();
   assert.ok(requests.length > 0);
+  let activeRole = 'customer';
+  t.mock.method(User, 'findById', async (id) => ({
+    id: String(id),
+    name: 'Protected route test user',
+    role: activeRole,
+    isActive: true,
+    toJSON() {
+      return { id: this.id, name: this.name, role: this.role, isActive: this.isActive };
+    },
+  }));
 
   for (const route of requests) {
     const unauthenticated = await requestProtectedRoute(route);
     assert.equal(unauthenticated.status, 401, `${route.method} ${route.path} without a token`);
   }
 
-  configureUser(t, 'customer');
   const customerToken = uploadToken('protected-route-customer');
   for (const route of requests) {
     const customerResponse = await requestProtectedRoute(route, customerToken);
     assert.equal(customerResponse.status, 403, `${route.method} ${route.path} with a customer token`);
   }
 
+  for (const role of ['admin', 'owner']) {
+    activeRole = role;
+    const token = uploadToken(`protected-route-${role}`);
+    for (const route of requests.filter(({ roles }) => !roles.includes(role))) {
+      const response = await requestProtectedRoute(route, token);
+      assert.equal(response.status, 403, `${route.method} ${route.path} with a ${role} token`);
+    }
+  }
+
   const staffRoles = [...new Set(requests.flatMap(({ roles }) => roles))];
   for (const role of staffRoles) {
-    configureUser(t, role);
+    activeRole = role;
     const staffToken = uploadToken(`protected-route-${role}`);
     for (const route of requests.filter(({ roles }) => roles.includes(role))) {
       const staffResponse = await requestProtectedRoute(route, staffToken);

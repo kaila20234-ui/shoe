@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/auth.js';
 import { rejectOwnerWrites } from '../../middleware/ownerReadOnly.js';
-import { requestRateLimit } from '../../middleware/rateLimit.js';
+import { failedLoginRateLimit, requestRateLimit } from '../../middleware/rateLimit.js';
 import { validate } from '../../middleware/validate.js';
 import asyncHandler from '../../utils/asyncHandler.js';
 import * as controller from './auth.controller.js';
@@ -40,9 +40,10 @@ const passwordRecoveryRateLimit = requestRateLimit({
   max: 5,
   message: 'Too many password recovery attempts; try again later',
 });
+const failedLoginCombinationRateLimit = failedLoginRateLimit();
 router.post('/register', registrationRateLimit, validate({ body: registerSchema }), asyncHandler(controller.register));
-router.post('/login', loginRateLimit, validate({ body: loginSchema }), asyncHandler(controller.login));
-router.post('/admin/login', adminLoginRateLimit, validate({ body: loginSchema }), asyncHandler(controller.staffLogin));
+router.post('/login', loginRateLimit, validate({ body: loginSchema }), failedLoginCombinationRateLimit, asyncHandler(controller.login));
+router.post('/admin/login', adminLoginRateLimit, validate({ body: loginSchema }), failedLoginCombinationRateLimit, asyncHandler(controller.staffLogin));
 router.post('/refresh', asyncHandler(controller.refresh));
 router.post('/admin/refresh', asyncHandler(controller.staffRefresh));
 router.post('/logout', asyncHandler(controller.logout));

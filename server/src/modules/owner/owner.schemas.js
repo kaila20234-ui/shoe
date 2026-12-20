@@ -36,3 +36,7 @@ export const auditQuerySchema = z.object({
   from: date,
   to: date,
 });
+
+export const clearStaffLockoutParamsSchema = z.object({
+  id: z.string().regex(/^[a-f\d]{24}$/i),
+});

@@ -89,10 +89,6 @@ async function establishSession(user, res, session = user.role === 'customer' ? 
   };
 }
 
-function tooManyLoginAttempts() {
-  return new ApiError(429, 'CONFLICT', 'Too many sign-in attempts; try again later');
-}
-
 async function recordLoginFailure(user) {
   if (!user) return false;
   const now = new Date();
@@ -196,8 +192,8 @@ export async function staffLogin(req, res) {
     if (!req.body.mfaCode) return ok(res, { mfaRequired: true });
     const secret = decryptMfaSecret(user.staffMfaSecretEncrypted);
     if (!verifyMfaCode(secret, req.body.mfaCode)) {
-      if (await recordLoginFailure(user)) throw tooManyLoginAttempts();
-      throw new ApiError(401, 'UNAUTHENTICATED', 'Authenticator code is incorrect');
+      await recordLoginFailure(user);
+      throw new ApiError(401, 'UNAUTHENTICATED', 'Email or password is incorrect');
     }
   } else {
     if (!user.staffMfaPendingSecretEncrypted
@@ -219,8 +215,8 @@ export async function staffLogin(req, res) {
       });
     }
     if (!verifyMfaCode(decryptMfaSecret(user.staffMfaPendingSecretEncrypted), req.body.mfaCode)) {
-      if (await recordLoginFailure(user)) throw tooManyLoginAttempts();
-      throw new ApiError(401, 'UNAUTHENTICATED', 'Authenticator code is incorrect');
+      await recordLoginFailure(user);
+      throw new ApiError(401, 'UNAUTHENTICATED', 'Email or password is incorrect');
     }
     user.staffMfaSecretEncrypted = user.staffMfaPendingSecretEncrypted;
     user.staffMfaPendingSecretEncrypted = undefined;

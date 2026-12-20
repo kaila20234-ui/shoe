@@ -153,15 +153,16 @@ test('five bad password attempts lock an account for fifteen minutes', async (t)
 
   assert.equal(user.loginFailureCount, 5);
   assert.ok(user.loginLockedUntil.getTime() > Date.now());
+  assert.ok(user.loginLockedUntil.getTime() <= Date.now() + 15 * 60 * 1000);
   await assert.rejects(
     login({ body: { email: 'customer@example.com', password: 'correct-password' } }, {}),
-    (error) => error.status === 401,
+    (error) => error.status === 401 && error.message === 'Email or password is incorrect',
   );
 
   user.loginLockedUntil = new Date(Date.now() - 1);
   await assert.rejects(
     login({ body: { email: 'customer@example.com', password: 'wrong-password' } }, {}),
-    (error) => error.status === 401,
+    (error) => error.status === 401 && error.message === 'Email or password is incorrect',
   );
   assert.equal(user.loginFailureCount, 1);
   assert.equal(user.loginLockedUntil, undefined);
