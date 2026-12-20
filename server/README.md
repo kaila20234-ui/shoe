@@ -11,9 +11,11 @@ npm run dev
 
 The API listens on port 5000 by default. `GET /api/health` is available for a health check. `npm start` starts the production server.
 
-Rate limits use Redis and fail closed when Redis is unavailable. Login attempts are limited by IP and normalized email, and five failed account attempts trigger a 15-minute lockout. Set `REDIS_URL` for the deployment. If the API is behind a trusted reverse proxy, set `TRUST_PROXY` to the appropriate Express proxy-hop count or trusted proxy CIDR; leave it unset when clients connect directly. Access JWTs are short-lived and held in memory; session refresh tokens are rotated in HttpOnly cookies. Admin and owner accounts must enroll an authenticator app with TOTP at first sign-in.
+Rate limits use Redis and fail closed when Redis is unavailable. Login attempts are limited by IP and normalized email, and five failed account attempts trigger a 15-minute lockout. Set `REDIS_URL` for the deployment. Set `TRUST_PROXY` explicitly to the appropriate Express proxy-hop count or trusted proxy CIDR. Customer access JWTs expire after 15 minutes and refresh sessions after 7 days; staff access JWTs expire after 5 minutes and refresh sessions after 8 hours. Access tokens are held in client memory and refresh tokens are rotated in HttpOnly cookies. Admin and owner accounts must enroll an authenticator app with TOTP at first sign-in.
 
 An owner can clear a staff account lockout with `POST /api/owner/staff/:id/clear-lockout`. For break-glass recovery from a secured operations environment, run `node src/scripts/clear-staff-lockout.js <owner-user-id> <staff-user-id>` from `server/`; the script verifies the actor and target are staff accounts and writes an audit record.
+
+There is no automated MFA reset endpoint. Lockout recovery does not reset MFA; establish an audited operator recovery procedure before production deployment.
 
 New passwords are checked against Have I Been Pwned using its five-character SHA-1 range API (the password and full hash are never sent). Set `MODEL_URL_ALLOWED_HOSTS` to a comma-separated allowlist of CDN hostnames. Leave it empty to allow uploaded `/uploads/models/<uuid>.glb` files only.
 

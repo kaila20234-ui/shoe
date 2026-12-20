@@ -59,15 +59,19 @@ The client runs at `http://localhost:5173` and the API at `http://localhost:5000
 
 ```powershell
 cd server
+npm run lint
 npm test
 ```
 
 ```powershell
 cd client
+npm run lint
+npm run typecheck
+npm test
 npm run build
 ```
 
-The client build also runs the TypeScript project check. There are no lint scripts configured. The optional end-to-end smoke script requires a running server and MongoDB, verified customer, admin, and owner JWTs (`CUSTOMER_TOKEN`, `ADMIN_TOKEN`, and `OWNER_TOKEN`), an active in-stock product, and a Lagos delivery zone:
+The server is JavaScript-only and has no separate TypeScript typecheck; its lint and test commands provide static and runtime validation. The optional end-to-end smoke script requires a running server and MongoDB, verified customer, admin, and owner JWTs (`CUSTOMER_TOKEN`, `ADMIN_TOKEN`, and `OWNER_TOKEN`), an active in-stock product, and a Lagos delivery zone:
 
 ```powershell
 cd server
@@ -110,3 +114,4 @@ Admins can enable or disable maintenance mode from **Admin → Maintenance mode*
 - Use a production MongoDB URI and configure regular database backups.
 - Provide persistent storage and backups for `server/uploads/`.
 - Configure `SMTP_HOST` and `MAIL_FROM` (and SMTP credentials when required) for account verification, password-reset, and order emails. Production startup requires SMTP configuration.
+- Review [SECURITY.md](./SECURITY.md) for private vulnerability reporting and [docs/security.md](./docs/security.md) for session policy, production settings, headers, and the pre-deploy checklist.
