@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import ApiError from '../utils/ApiError.js';
+import { logger } from '../utils/logger.js';
 
 export function notFound(_req, _res, next) {
   next(new ApiError(404, 'NOT_FOUND', 'Route not found'));
@@ -34,7 +35,7 @@ export function errorHandler(error, _req, res, _next) {
     code = 'VALIDATION_ERROR';
     message = 'Request body contains invalid JSON';
   } else {
-    console.error(error);
+    logger.error('Unhandled request error.', error);
   }
 
   return res.status(status).json({

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { decrementRateLimit, incrementRateLimit } from '../utils/redis.js';
 import ApiError from '../utils/ApiError.js';
+import { logger } from '../utils/logger.js';
 
 export function requestRateLimit({
   windowMs = 15 * 60 * 1000,
@@ -23,7 +24,7 @@ export function requestRateLimit({
       }
       return next();
     } catch (error) {
-      console.error('Redis-backed rate limit failed:', error);
+      logger.error('Redis-backed rate limit failed.', error);
       return next(new ApiError(503, 'INTERNAL', 'Request protection is temporarily unavailable'));
     }
   };
@@ -57,12 +58,12 @@ export function failedLoginRateLimit({
         try {
           await decrement(key);
         } catch (error) {
-          console.error('Unable to update failed-login rate limit:', error);
+          logger.error('Unable to update failed-login rate limit.', error);
         }
       });
       return next();
     } catch (error) {
-      console.error('Failed-login rate limit failed:', error);
+      logger.error('Failed-login rate limit failed.', error);
       return next(new ApiError(503, 'INTERNAL', 'Sign-in protection is temporarily unavailable'));
     }
   };

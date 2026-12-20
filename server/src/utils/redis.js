@@ -1,4 +1,5 @@
 import Redis from 'ioredis';
+import { logger } from './logger.js';
 import { config } from '../config/env.js';
 
 const client = new Redis(config.redisUrl, {
@@ -9,7 +10,7 @@ const client = new Redis(config.redisUrl, {
 let connecting;
 
 client.on('error', (error) => {
-  console.error('Redis connection error:', error.message);
+  logger.error('Redis connection error.', error);
 });
 
 export async function incrementRateLimit(key, windowMs) {

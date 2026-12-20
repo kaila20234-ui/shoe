@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import ApiError from '../../utils/ApiError.js';
+import { logger } from '../../utils/logger.js';
 import { failPendingPayment } from '../checkout/checkout.service.js';
 import { confirmSuccessfulPayment } from './payments.service.js';
 
@@ -35,7 +36,7 @@ export async function paystackWebhook(req, res) {
     try {
       await confirmSuccessfulPayment(data);
     } catch (error) {
-      console.error('Paystack charge.success could not be reconciled.', {
+      logger.error('Paystack charge.success could not be reconciled.', {
         reference: data.reference,
         event: event.event,
         reason: error instanceof Error ? error.message : String(error),

@@ -1,5 +1,6 @@
 import { Order } from '../models/index.js';
 import { failPendingPayment } from '../modules/checkout/checkout.service.js';
+import { logger } from '../utils/logger.js';
 
 const intervalMilliseconds = 5 * 60 * 1000;
 
@@ -20,14 +21,14 @@ export function startPendingPaymentExpirationJob(expirationMinutes) {
         try {
           await failPendingPayment(order.orderNumber);
         } catch (error) {
-          console.error('Failed to expire pending Paystack order.', {
+          logger.error('Failed to expire pending Paystack order.', {
             reference: order.orderNumber,
             error,
           });
         }
       }
     } catch (error) {
-      console.error('Pending Paystack order expiration job failed.', error);
+      logger.error('Pending Paystack order expiration job failed.', error);
     } finally {
       running = false;
     }

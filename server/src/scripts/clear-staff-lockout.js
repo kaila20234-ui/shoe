@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { loadEnv } from '../config/env.js';
 import { connectDatabase } from '../config/db.js';
 import { User } from '../models/index.js';
+import { logger } from '../utils/logger.js';
 import { clearStaffAccountLockout } from '../modules/owner/owner.service.js';
 
 loadEnv();
@@ -26,6 +27,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error('Could not clear staff login lockout:', error.message);
+  logger.error('Could not clear staff login lockout.', error);
   process.exitCode = 1;
 });

@@ -1,8 +1,8 @@
 import { AuditLog } from '../models/index.js';
+import { logger } from './logger.js';
 
-export async function logAudit(req, { action, entity, entityId, meta }) {
+export async function logAudit(req, { action, entity, entityId, meta, actor = req.user }) {
   try {
-    const actor = req.user;
     if (!actor) return;
     await AuditLog.create({
       actorId: String(actor.id),
@@ -14,6 +14,6 @@ export async function logAudit(req, { action, entity, entityId, meta }) {
       ...(meta !== undefined ? { meta } : {}),
     });
   } catch (error) {
-    console.error('Unable to write audit log:', error);
+    logger.error('Unable to write audit log.', error);
   }
 }

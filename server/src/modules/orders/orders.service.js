@@ -3,6 +3,7 @@ import ApiError from '../../utils/ApiError.js';
 import { buildMeta, parsePagination } from '../../utils/paginate.js';
 import { sendMail } from '../../utils/mailer.js';
 import { logAudit } from '../../utils/audit.js';
+import { logger } from '../../utils/logger.js';
 import { refundPayment } from '../payments/paystack.client.js';
 import { releaseDiscountUseForOrder } from '../discounts/discounts.service.js';
 
@@ -34,10 +35,10 @@ async function flagOrderForManualReview(order, reason, cause) {
     );
     if (!result.modifiedCount) throw new ApiError(500, 'INTERNAL', 'Could not flag order for manual review');
   } catch (error) {
-    console.error('Could not flag order for manual review.', { reference: order.orderNumber, reason, error });
+    logger.error('Could not flag order for manual review.', { reference: order.orderNumber, reason, error });
     throw new AggregateError([cause, error], `Order ${order.orderNumber} requires manual review`);
   }
-  console.error('Order flagged for manual review.', { reference: order.orderNumber, reason });
+  logger.error('Order flagged for manual review.', { reference: order.orderNumber, reason });
 }
 
 async function restoreOrderAfterRefundFailure(order, expectedStatus, previousStatus, note, byUserId, cause) {

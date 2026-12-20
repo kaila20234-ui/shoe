@@ -4,6 +4,7 @@ import { User } from '../../models/index.js';
 import ApiError from '../../utils/ApiError.js';
 import { ok } from '../../utils/respond.js';
 import { logAudit } from '../../utils/audit.js';
+import { logger } from '../../utils/logger.js';
 import { config } from '../../config/env.js';
 import { findConsumedRefreshToken, rememberConsumedRefreshToken } from '../../utils/redis.js';
 import {
@@ -143,19 +144,43 @@ async function recordLoginFailure(user) {
   return Boolean(user.loginLockedUntil && user.loginLockedUntil.getTime() > now.getTime());
 }
 
-async function findUserForLogin({ email, password }) {
+async function auditStaffEvent(req, user, action, meta) {
+  await logAudit(req, {
+    actor: user,
+    action,
+    entity: 'user',
+    entityId: String(user.id),
+    ...(meta ? { meta } : {}),
+  });
+}
+
+async function auditFailedStaffLogin(req, user, reason, lockedOut = false) {
+  await auditStaffEvent(req, user, 'staff.login.failed', { reason });
+  if (lockedOut) await auditStaffEvent(req, user, 'staff.login.lockout', { reason });
+}
+
+async function findUserForLogin({ email, password }, onStaffFailure) {
   const user = await User.findOne({ email }).select('+passwordHash');
   if (user?.loginLockedUntil && user.loginLockedUntil.getTime() > Date.now()) {
     await verifyPassword(password, null);
+    if (user.role === 'admin' || user.role === 'owner') await onStaffFailure?.(user, 'locked');
     throw new ApiError(401, 'UNAUTHENTICATED', 'Email or password is incorrect');
   }
   const passwordMatches = await verifyPassword(password, user?.passwordHash);
   if (!user || !passwordMatches) {
-    await recordLoginFailure(user);
+    const wasLocked = Boolean(user?.loginLockedUntil && user.loginLockedUntil.getTime() > Date.now());
+    const lockedOut = await recordLoginFailure(user);
+    if ((user?.role === 'admin' || user?.role === 'owner') && onStaffFailure) {
+      await onStaffFailure(user, 'invalid_credentials', lockedOut && !wasLocked);
+    }
     throw new ApiError(401, 'UNAUTHENTICATED', 'Email or password is incorrect');
   }
-  if (!user.isActive) throw new ApiError(403, 'FORBIDDEN', 'This account is blocked');
+  if (!user.isActive) {
+    if ((user.role === 'admin' || user.role === 'owner') && onStaffFailure) await onStaffFailure(user, 'inactive');
+    throw new ApiError(403, 'FORBIDDEN', 'This account is blocked');
+  }
   if (user.emailVerified === false) {
+    if ((user.role === 'admin' || user.role === 'owner') && onStaffFailure) await onStaffFailure(user, 'unverified');
     throw new ApiError(403, 'FORBIDDEN', 'Verify your email before signing in');
   }
   return user;
@@ -199,16 +224,21 @@ export async function login(req, res) {
 }
 
 export async function staffLogin(req, res) {
-  const user = await findUserForLogin(req.body);
+  const user = await findUserForLogin(req.body, (staff, reason, lockedOut) => (
+    auditFailedStaffLogin(req, staff, reason, lockedOut)
+  ));
   if (user.role !== 'admin' && user.role !== 'owner') {
     throw new ApiError(403, 'FORBIDDEN', 'This account does not have staff access');
   }
   await upgradeLegacyPasswordHash(user, req.body.password);
+  let enrolledNow = false;
   if (user.staffMfaEnabled) {
     if (!req.body.mfaCode) return ok(res, { mfaRequired: true });
     const secret = decryptMfaSecret(user.staffMfaSecretEncrypted);
     if (!verifyMfaCode(secret, req.body.mfaCode)) {
-      await recordLoginFailure(user);
+      const wasLocked = Boolean(user.loginLockedUntil && user.loginLockedUntil.getTime() > Date.now());
+      const lockedOut = await recordLoginFailure(user);
+      await auditFailedStaffLogin(req, user, 'invalid_mfa', lockedOut && !wasLocked);
       throw new ApiError(401, 'UNAUTHENTICATED', 'Email or password is incorrect');
     }
   } else {
@@ -219,6 +249,7 @@ export async function staffLogin(req, res) {
       user.staffMfaPendingSecretEncrypted = encryptMfaSecret(secret);
       user.staffMfaPendingExpiresAt = new Date(Date.now() + mfaEnrollmentDurationMs);
       await user.save();
+      await auditStaffEvent(req, user, 'staff.mfa.enrollment_started');
       return ok(res, {
         mfaSetupRequired: true,
         otpauthUrl: createMfaSetupUrl(user.email, secret),
@@ -231,15 +262,21 @@ export async function staffLogin(req, res) {
       });
     }
     if (!verifyMfaCode(decryptMfaSecret(user.staffMfaPendingSecretEncrypted), req.body.mfaCode)) {
-      await recordLoginFailure(user);
+      const wasLocked = Boolean(user.loginLockedUntil && user.loginLockedUntil.getTime() > Date.now());
+      const lockedOut = await recordLoginFailure(user);
+      await auditFailedStaffLogin(req, user, 'invalid_mfa', lockedOut && !wasLocked);
       throw new ApiError(401, 'UNAUTHENTICATED', 'Email or password is incorrect');
     }
     user.staffMfaSecretEncrypted = user.staffMfaPendingSecretEncrypted;
     user.staffMfaPendingSecretEncrypted = undefined;
     user.staffMfaPendingExpiresAt = undefined;
     user.staffMfaEnabled = true;
+    enrolledNow = true;
   }
-  return ok(res, await establishSession(user, res, 'staff'));
+  const session = await establishSession(user, res, 'staff');
+  if (enrolledNow) await auditStaffEvent(req, user, 'staff.mfa.enrolled');
+  await auditStaffEvent(req, user, 'staff.login.success');
+  return ok(res, session);
 }
 
 const redisRefreshTokenStore = {
@@ -365,7 +402,7 @@ export async function staffLogout(req, res) {
 export async function forgotPassword(req, res) {
   setImmediate(() => {
     authService.forgotPassword(req.body.email)
-      .catch((error) => console.error('Password recovery could not be completed:', error));
+      .catch((error) => logger.error('Password recovery could not be completed.', error));
   });
   return ok(res, {});
 }
@@ -388,6 +425,12 @@ export async function resetPassword(req, res) {
   user.resetPasswordTokenHash = undefined;
   user.resetPasswordExpiresAt = undefined;
   await user.save();
+  await logAudit(req, {
+    actor: user,
+    action: 'auth.password.reset',
+    entity: 'user',
+    entityId: user.id,
+  });
   return ok(res, {});
 }
 
@@ -429,5 +472,11 @@ export async function changePassword(req, res) {
   user.staffRefreshTokenHash = undefined;
   user.staffRefreshTokenExpiresAt = undefined;
   await user.save();
+  await logAudit(req, {
+    actor: user,
+    action: 'auth.password.change',
+    entity: 'user',
+    entityId: user.id,
+  });
   return ok(res, {});
 }

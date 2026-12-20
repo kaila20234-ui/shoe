@@ -1,4 +1,5 @@
 import { User } from '../models/index.js';
+import { logger } from '../utils/logger.js';
 
 const intervalMilliseconds = 60 * 60 * 1000;
 
@@ -22,7 +23,7 @@ export function startUnverifiedCustomerCleanupJob() {
         console.info(`Removed ${deletedCount} expired unverified customer account(s)`);
       }
     } catch (error) {
-      console.error('Unverified customer cleanup job failed.', error);
+      logger.error('Unverified customer cleanup job failed.', error);
     } finally {
       running = false;
     }

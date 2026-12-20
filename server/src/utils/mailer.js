@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { logger } from './logger.js';
 
 let transporter;
 
@@ -31,7 +32,7 @@ export async function sendMail({ to, subject, html, preview }) {
     await transporter.sendMail({ from: mailFrom, to, subject, html });
     console.info('Email accepted by SMTP server');
   } catch (error) {
-    console.error('Unable to send email:', error);
+    logger.error('Unable to send email.', error);
     throw error;
   }
 }

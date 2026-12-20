@@ -69,9 +69,10 @@ export async function createAdmin(req, res) {
     role: 'admin',
   });
   await logAudit(req, {
-    action: 'admin.create',
-    entity: 'admin',
+    action: 'staff.role.assign',
+    entity: 'user',
     entityId: admin.id,
+    meta: { role: admin.role },
   });
   return ok(res, admin, { status: 201 });
 }

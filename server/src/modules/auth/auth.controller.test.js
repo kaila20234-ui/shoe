@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { test } from 'node:test';
 import { config } from '../../config/env.js';
-import { User } from '../../models/index.js';
-import { encryptMfaSecret, generateMfaSecret } from './mfa.js';
+import { AuditLog, User } from '../../models/index.js';
+import { decryptMfaSecret, encryptMfaSecret, generateMfaSecret } from './mfa.js';
 import {
+  changePassword,
   forgotPassword,
   login,
   logout,
   refreshSession,
+  resetPassword,
   staffLogin,
   staffLogout,
 } from './auth.controller.js';
@@ -35,6 +37,34 @@ function responseRecorder() {
       return this;
     },
   };
+}
+
+function base32Decode(text) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = 0;
+  let value = 0;
+  const output = [];
+  for (const character of text) {
+    value = (value << 5) | alphabet.indexOf(character);
+    bits += 5;
+    if (bits >= 8) {
+      output.push((value >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(output);
+}
+
+function currentTotp(secret, now = Date.now()) {
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(now / 30_000)));
+  const digest = createHmac('sha1', base32Decode(secret)).update(counter).digest();
+  const offset = digest[digest.length - 1] & 15;
+  return String((digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}
+
+function stubPasswordBreachLookup(t) {
+  t.mock.method(globalThis, 'fetch', async () => new Response(`${'0'.repeat(35)}:1`, { status: 200 }));
 }
 
 test('login stores rotating refresh tokens in secure HttpOnly cookies and returns a short-lived access token', async (t) => {
@@ -133,14 +163,24 @@ test('login stores rotating refresh tokens in secure HttpOnly cookies and return
 
 test('staff login requires TOTP and starts enrollment before issuing a session', async (t) => {
   const previousSecret = process.env.MFA_ENCRYPTION_KEY;
+  const previousJwtSecret = process.env.JWT_SECRET;
   process.env.MFA_ENCRYPTION_KEY = 'test-key-with-at-least-thirty-two-bytes';
+  process.env.JWT_SECRET = 'staff-session-audit-test-secret';
   t.after(() => {
     if (previousSecret === undefined) delete process.env.MFA_ENCRYPTION_KEY;
     else process.env.MFA_ENCRYPTION_KEY = previousSecret;
+    if (previousJwtSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = previousJwtSecret;
   });
 
+  const auditRecords = [];
+  t.mock.method(AuditLog, 'create', async (record) => {
+    auditRecords.push(record);
+    return record;
+  });
   const user = {
     id: 'staff-mfa-test',
+    name: 'Staff User',
     role: 'admin',
     email: 'admin@example.com',
     emailVerified: true,
@@ -160,13 +200,28 @@ test('staff login requires TOTP and starts enrollment before issuing a session',
   assert.equal(firstResponse.body.data.token, undefined);
   assert.ok(user.staffMfaPendingSecretEncrypted);
 
-  user.staffMfaEnabled = true;
+  const successfulResponse = responseRecorder();
+  await staffLogin({
+    body: {
+      email: user.email,
+      password: 'correct-password',
+      mfaCode: currentTotp(decryptMfaSecret(user.staffMfaPendingSecretEncrypted)),
+    },
+  }, successfulResponse);
+  assert.ok(successfulResponse.body.data.token);
+  assert.equal(user.staffMfaEnabled, true);
+
   const secondResponse = responseRecorder();
   await staffLogin({ body: { email: user.email, password: 'correct-password' } }, secondResponse);
 
   assert.equal(secondResponse.body.data.mfaRequired, true);
   assert.equal(secondResponse.body.data.token, undefined);
   assert.equal(secondResponse.cookies.length, 0);
+  assert.deepEqual(auditRecords.map(({ action }) => action), [
+    'staff.mfa.enrollment_started',
+    'staff.mfa.enrolled',
+    'staff.login.success',
+  ]);
 });
 
 test('invalid staff MFA codes use the generic login failure response', async (t) => {
@@ -180,23 +235,29 @@ test('invalid staff MFA codes use the generic login failure response', async (t)
   const user = {
     id: 'staff-mfa-failure-test',
     _id: 'staff-mfa-failure-test',
+    name: 'Staff User',
     role: 'admin',
     email: 'admin@example.com',
     emailVerified: true,
     isActive: true,
     staffMfaEnabled: true,
     staffMfaSecretEncrypted: encryptMfaSecret(generateMfaSecret()),
-    loginFailureCount: 0,
+    loginFailureCount: 4,
     passwordHash: await bcrypt.hash('correct-password', 4),
     async save() {},
     toJSON() {
       return { id: this.id, role: this.role, email: this.email };
     },
   };
+  const auditRecords = [];
+  t.mock.method(AuditLog, 'create', async (record) => {
+    auditRecords.push(record);
+    return record;
+  });
   t.mock.method(User, 'findOne', () => ({ select: async () => user }));
   t.mock.method(User, 'findByIdAndUpdate', async () => ({
-    loginFailureCount: 1,
-    loginLockedUntil: undefined,
+    loginFailureCount: 5,
+    loginLockedUntil: new Date(Date.now() + 15 * 60 * 1000),
   }));
   t.mock.method(console, 'error', () => {});
 
@@ -204,6 +265,52 @@ test('invalid staff MFA codes use the generic login failure response', async (t)
     staffLogin({ body: { email: user.email, password: 'correct-password', mfaCode: 'not-a-code' } }, responseRecorder()),
     (error) => error.status === 401 && error.message === 'Email or password is incorrect',
   );
+  assert.deepEqual(auditRecords.map(({ action }) => action), [
+    'staff.login.failed',
+    'staff.login.lockout',
+  ]);
+  assert.equal(auditRecords[0].meta.reason, 'invalid_mfa');
+});
+
+test('password changes and resets write audit events', async (t) => {
+  stubPasswordBreachLookup(t);
+  const records = [];
+  t.mock.method(AuditLog, 'create', async (record) => {
+    records.push(record);
+    return record;
+  });
+
+  const changeUser = {
+    id: 'password-change-user',
+    name: 'Customer',
+    role: 'customer',
+    tokenVersion: 1,
+    passwordHash: await bcrypt.hash('current-password', 4),
+    async save() {},
+  };
+  t.mock.method(User, 'findById', async () => changeUser);
+  await changePassword({
+    user: { id: changeUser.id, role: changeUser.role, name: changeUser.name },
+    body: { currentPassword: 'current-password', newPassword: 'new-secure-password-123' },
+  }, responseRecorder());
+
+  const resetToken = 'password-reset-audit-token';
+  const resetUser = {
+    id: 'password-reset-user',
+    name: 'Customer',
+    role: 'customer',
+    tokenVersion: 1,
+    async save() {},
+  };
+  t.mock.method(User, 'findOne', async () => resetUser);
+  await resetPassword({
+    body: { token: resetToken, password: 'new-reset-password-123' },
+  }, responseRecorder());
+
+  assert.deepEqual(records.map(({ action }) => action), [
+    'auth.password.change',
+    'auth.password.reset',
+  ]);
 });
 
 test('refresh rejects mismatched and missing origins before reading session credentials', async () => {

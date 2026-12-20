@@ -2,6 +2,7 @@ import { unlink } from 'node:fs/promises';
 import { Order, Product } from '../../models/index.js';
 import ApiError from '../../utils/ApiError.js';
 import { logAudit } from '../../utils/audit.js';
+import { logger } from '../../utils/logger.js';
 import { resolveUploadedModelPath } from '../../utils/modelUpload.js';
 import { ok } from '../../utils/respond.js';
 import * as service from './admin.service.js';
@@ -13,7 +14,7 @@ async function removeOrphanedModel(modelUrl) {
   try {
     await unlink(filePath);
   } catch (error) {
-    console.error('Unable to delete orphaned product model file.', {
+    logger.error('Unable to delete orphaned product model file.', {
       modelUrl,
       reason: error instanceof Error ? error.message : String(error),
     });

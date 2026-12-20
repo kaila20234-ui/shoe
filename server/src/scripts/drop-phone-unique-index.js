@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { logger } from '../utils/logger.js';
 import { config } from '../config/env.js';
 import { User } from '../models/index.js';
 
@@ -33,6 +34,6 @@ async function dropPhoneUniqueIndex() {
 }
 
 dropPhoneUniqueIndex().catch((error) => {
-  console.error('Could not remove the unique phone index:', error);
+  logger.error('Could not remove the unique phone index.', error);
   process.exitCode = 1;
 });

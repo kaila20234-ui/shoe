@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import ApiError from '../../utils/ApiError.js';
+import { logger } from '../../utils/logger.js';
 
 const passwordHashPrefix = 'sha256$';
 const dummyPasswordHash = bcrypt.hash(randomBytes(32).toString('hex'), 12);
@@ -31,13 +32,13 @@ export async function assertPasswordNotPwned(password) {
     if (!response.ok) throw new Error(`Password range lookup returned ${response.status}`);
     body = await response.text();
   } catch (error) {
-    console.error('Have I Been Pwned password lookup failed:', error.name);
+    logger.error('Have I Been Pwned password lookup failed.', error);
     throw new ApiError(503, 'INTERNAL', 'Password safety check is unavailable; try again later');
   }
 
   const entries = body.split(/\r?\n/).filter(Boolean);
   if (!entries.length || entries.some((entry) => !/^[0-9A-F]{35}:\d+$/i.test(entry.trim()))) {
-    console.error('Have I Been Pwned password lookup returned an invalid response');
+    logger.error('Have I Been Pwned password lookup returned an invalid response.');
     throw new ApiError(503, 'INTERNAL', 'Password safety check is unavailable; try again later');
   }
   const isPwned = entries.some((entry) => {

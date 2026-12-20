@@ -1,4 +1,5 @@
 import ApiError from '../../utils/ApiError.js';
+import { logger } from '../../utils/logger.js';
 
 const PAYSTACK_API = 'https://api.paystack.co';
 
@@ -16,7 +17,7 @@ async function paystackRequest(path, options = {}) {
       },
     });
   } catch (error) {
-    console.error('Paystack request failed before a response was received.', error);
+    logger.error('Paystack request failed before a response was received.', error);
     throw new ApiError(503, 'PAYMENT_FAILED', 'Paystack is temporarily unavailable. Please try again.');
   }
   const body = await response.json();
