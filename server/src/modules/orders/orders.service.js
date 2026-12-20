@@ -36,7 +36,7 @@ async function flagOrderForManualReview(order, reason, cause) {
     if (!result.modifiedCount) throw new ApiError(500, 'INTERNAL', 'Could not flag order for manual review');
   } catch (error) {
     logger.error('Could not flag order for manual review.', { reference: order.orderNumber, reason, error });
-    throw new AggregateError([cause, error], `Order ${order.orderNumber} requires manual review`);
+    throw new AggregateError([cause, error], `Order ${order.orderNumber} requires manual review`, { cause: error });
   }
   logger.error('Order flagged for manual review.', { reference: order.orderNumber, reason });
 }
@@ -62,12 +62,17 @@ async function restoreOrderAfterRefundFailure(order, expectedStatus, previousSta
       { new: true },
     );
   } catch (restoreError) {
-    await flagOrderForManualReview(order, 'refund_failed_and_status_restore_failed', new AggregateError([cause, restoreError]));
-    throw new AggregateError([cause, restoreError], `Could not restore order ${order.orderNumber} after refund failure`);
+    const failure = new AggregateError([cause, restoreError], undefined, { cause: restoreError });
+    await flagOrderForManualReview(order, 'refund_failed_and_status_restore_failed', failure);
+    throw new AggregateError(
+      [cause, restoreError],
+      `Could not restore order ${order.orderNumber} after refund failure`,
+      { cause: restoreError },
+    );
   }
   if (!restored) {
     await flagOrderForManualReview(order, 'refund_failed_and_status_restore_failed', cause);
-    throw new AggregateError([cause], `Could not restore order ${order.orderNumber} after refund failure`);
+    throw new AggregateError([cause], `Could not restore order ${order.orderNumber} after refund failure`, { cause });
   }
 }
 

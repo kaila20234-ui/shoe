@@ -189,7 +189,11 @@ export async function createCheckout(userId, input) {
       }
     }
     if (rollbackErrors.length) {
-      throw new AggregateError([error, ...rollbackErrors], 'Checkout failed and compensation was incomplete');
+      throw new AggregateError(
+        [error, ...rollbackErrors],
+        'Checkout failed and compensation was incomplete',
+        { cause: error },
+      );
     }
     throw error;
   }
@@ -229,7 +233,11 @@ export async function createCheckout(userId, input) {
       }
     }
     if (rollbackErrors.length) {
-      throw new AggregateError([error, ...rollbackErrors], 'Payment initialization failed and checkout compensation was incomplete');
+      throw new AggregateError(
+        [error, ...rollbackErrors],
+        'Payment initialization failed and checkout compensation was incomplete',
+        { cause: error },
+      );
     }
     throw error;
   }

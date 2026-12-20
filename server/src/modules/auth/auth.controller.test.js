@@ -396,9 +396,17 @@ test('logout checks origin and invalidates only the matching refresh hash', asyn
 
 test('forgot-password responds before account lookup and email delivery complete', async (t) => {
   let lookupFinished = false;
+  let releaseLookup;
+  let signalLookupStarted;
+  let signalLookupFinished;
+  const lookupBarrier = new Promise((resolve) => { releaseLookup = resolve; });
+  const lookupStarted = new Promise((resolve) => { signalLookupStarted = resolve; });
+  const lookupCompleted = new Promise((resolve) => { signalLookupFinished = resolve; });
   t.mock.method(User, 'findOne', async () => {
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    signalLookupStarted();
+    await lookupBarrier;
     lookupFinished = true;
+    signalLookupFinished();
     return null;
   });
   const response = responseRecorder();
@@ -406,7 +414,9 @@ test('forgot-password responds before account lookup and email delivery complete
   await forgotPassword({ body: { email: 'customer@example.com' } }, response);
 
   assert.deepEqual(response.body.data, {});
+  await lookupStarted;
   assert.equal(lookupFinished, false);
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  releaseLookup();
+  await lookupCompleted;
   assert.equal(lookupFinished, true);
 });

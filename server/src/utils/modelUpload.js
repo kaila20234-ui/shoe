@@ -83,7 +83,11 @@ export async function validateGlbFile(file) {
       await unlink(filePath);
     } catch (cleanupError) {
       if (cleanupError.code !== 'ENOENT') {
-        throw new AggregateError([error, cleanupError], 'GLB validation failed and uploaded file could not be removed');
+        throw new AggregateError(
+          [error, cleanupError],
+          'GLB validation failed and uploaded file could not be removed',
+          { cause: cleanupError },
+        );
       }
     }
     throw error;

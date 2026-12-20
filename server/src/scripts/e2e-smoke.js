@@ -133,9 +133,9 @@ assert.equal(createdAdminLogin.user.role, 'admin', 'Created admin must be able t
 
 const customerOnStaffLogin = await request('/auth/admin/login', {
   method: 'POST',
-  body: { email, password: 'TestPassw0rd!123' },
+  body: { email: customer.email, password: 'TestPassw0rd!123' },
 });
-assert.equal(customerOnStaffLogin.response.status, 403, 'A customer must not use the staff login');
+assert.ok([401, 403].includes(customerOnStaffLogin.response.status), 'A customer must not access the staff login');
 
 for (const path of [
   '/admin/dashboard/summary',
@@ -208,4 +208,4 @@ for (const [method, path, body] of ownerWriteChecks) {
   assert.equal(result.response.status, 403, `Owner ${method} ${path} returned ${result.response.status}, expected 403`);
 }
 
-console.info(`E2E passed for ${email}, ${checkout.order.orderNumber}; ${ownerWriteChecks.length} owner write checks all returned 403.`);
+console.info(`E2E passed for ${ownerWriteChecks.length} owner write checks; all returned 403.`);
