@@ -83,7 +83,7 @@ function useSessionAuth(session: AuthSession): AuthContextValue {
       .catch((error: unknown) => {
         if (active) setUser(null);
         if (!(error instanceof ApiClientError) || error.status !== 401) {
-          console.error('Unable to restore the current session.', error);
+          console.error('Unable to restore the current session.');
         }
       })
       .finally(() => { if (active) setIsLoading(false); });
@@ -141,7 +141,7 @@ function useSessionAuth(session: AuthSession): AuthContextValue {
     setMfaRequired(false);
     setMfaSetupUrl(null);
     void api.post(logoutPath, {}, { authSession: session, skipAuthRefresh: true })
-      .catch((error: unknown) => console.error('Unable to revoke the current session.', error));
+      .catch(() => console.error('Unable to revoke the current session.'));
   }, [session]);
 
   const value = useMemo(

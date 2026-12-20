@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../shared/auth/AuthContext';
 import { formatDateTime } from '../shared/lib/format';
 import type { Complaint, ComplaintCategory, ComplaintMessage, ComplaintStatus } from '../shared/types';
+import { clearGuestComplaintToken, getGuestComplaintToken, setGuestComplaintToken } from './guestComplaintTokens.js';
 import { customerApi } from './api';
 
 const categoryOptions: { value: ComplaintCategory; label: string }[] = [
@@ -55,7 +56,6 @@ export function ComplaintForm() {
   const [contactPhone, setContactPhone] = useState('');
   const [submitted, setSubmitted] = useState<Complaint | null>(null);
   const [guestReference, setGuestReference] = useState('');
-  const [guestAccessToken, setGuestAccessToken] = useState('');
 
   const submit = useMutation({
     mutationFn: () => customerApi.createComplaint({
@@ -72,10 +72,8 @@ export function ComplaintForm() {
     onSuccess: async (result) => {
       setSubmitted(result.complaint);
       if (result.accessToken) {
-        const key = `shoe-store-complaint:${result.complaint.reference}`;
-        window.sessionStorage.setItem(key, result.accessToken);
+        setGuestComplaintToken(result.complaint.reference, result.accessToken);
         setGuestReference(result.complaint.reference);
-        setGuestAccessToken(result.accessToken);
       }
       await queryClient.invalidateQueries({ queryKey: ['customer-complaints'] });
     },
@@ -90,11 +88,6 @@ export function ComplaintForm() {
         <span className="complaint-form-success__icon" aria-hidden="true">✓</span>
         <h2>We’ve received your message</h2>
         <p>Your reference number is <strong>{submitted.reference}</strong>. Keep it for follow-up.</p>
-        {guestAccessToken && (
-          <p className="complaint-form-success__token">
-            Save this private access token for guest follow-up: <code>{guestAccessToken}</code>
-          </p>
-        )}
         <Link to={complaintLink}>View complaint and replies <span aria-hidden="true">→</span></Link>
       </section>
     );
@@ -270,21 +263,19 @@ export function GuestComplaintPage() {
   const { reference = '' } = useParams();
   const location = useLocation();
   const queryClient = useQueryClient();
-  const storageKey = `shoe-store-complaint:${reference}`;
   const hashToken = new URLSearchParams(location.hash.slice(1)).get('token') ?? '';
   const [accessToken, setAccessToken] = useState('');
   const [tokenInput, setTokenInput] = useState('');
   const [content, setContent] = useState('');
 
   useEffect(() => {
+    const token = hashToken || getGuestComplaintToken(reference);
     if (hashToken) {
-      window.sessionStorage.setItem(storageKey, hashToken);
-      setAccessToken(hashToken);
-      window.history.replaceState(null, '', `${location.pathname}${location.search}`);
-    } else {
-      setAccessToken(window.sessionStorage.getItem(storageKey) ?? '');
+      setGuestComplaintToken(reference, hashToken);
+      window.history.replaceState(window.history.state, '', `${location.pathname}${location.search}`);
     }
-  }, [hashToken, location.pathname, location.search, storageKey]);
+    setAccessToken(token);
+  }, [hashToken, location.pathname, location.search, reference]);
 
   const complaint = useQuery({
     queryKey: ['guest-complaint', reference, accessToken],
@@ -309,7 +300,7 @@ export function GuestComplaintPage() {
           event.preventDefault();
           const nextToken = tokenInput.trim();
           if (!nextToken) return;
-          window.sessionStorage.setItem(storageKey, nextToken);
+          setGuestComplaintToken(reference, nextToken);
           setAccessToken(nextToken);
         }}>
           <label>Access token<input required value={tokenInput} onChange={(event) => setTokenInput(event.target.value)} /></label>
@@ -325,7 +316,7 @@ export function GuestComplaintPage() {
       <div className="storefront-page complaint-guest-page">
         <p className="complaint-error" role="alert">This secure complaint link is invalid or has expired. Use the latest link from your email.</p>
         <button className="complaint-token-reset" type="button" onClick={() => {
-          window.sessionStorage.removeItem(storageKey);
+          clearGuestComplaintToken(reference);
           setAccessToken('');
           setTokenInput('');
         }}>Enter another access token</button>

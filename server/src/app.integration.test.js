@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import { after, before, test } from 'node:test';
@@ -10,6 +10,7 @@ import { config } from './config/env.js';
 import { uploadsDirectory } from './config/uploads.js';
 import { AuditLog, MaintenanceSetting, Order, Transaction, User } from './models/index.js';
 import { protectedRouteGroups } from './routes.js';
+import { setGuestOrderCookie } from './modules/payments/guestOrderCookie.js';
 
 const webhookSecret = 'express-webhook-integration-test-secret';
 const jwtSecret = 'express-upload-integration-test-secret';
@@ -139,6 +140,48 @@ test('refresh and logout endpoints are POST-only', async (t) => {
   const logoutResponse = await fetch(`${origin}/api/auth/logout`);
   assert.equal(refreshResponse.status, 404);
   assert.equal(logoutResponse.status, 404);
+});
+
+test('guest payment verification reads its access token only from the scoped cookie', async (t) => {
+  t.mock.method(MaintenanceSetting, 'findById', async () => ({ enabled: false }));
+  const reference = 'SS-20261114-10203';
+  const token = 'a'.repeat(64);
+  const guestOrder = {
+    orderNumber: reference,
+    paymentMethod: 'paystack',
+    paymentStatus: 'paid',
+    guestAccessTokenHash: createHash('sha256').update(token).digest('hex'),
+    guestAccessTokenExpiresAt: new Date(Date.now() + 60_000),
+    id: 'guest-order-id',
+  };
+  t.mock.method(Order, 'findOne', () => ({ select: async () => guestOrder }));
+  const cookies = [];
+  setGuestOrderCookie({
+    cookie(name, value) {
+      cookies.push(`${name}=${value}`);
+    },
+  }, reference, token);
+
+  const response = await fetch(`${origin}/api/payments/guest-verify/${reference}`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      cookie: cookies[0],
+    },
+    body: '{}',
+  });
+  const result = await response.json();
+  const bodyTokenResponse = await fetch(`${origin}/api/payments/guest-verify/${reference}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ token }),
+  });
+
+  assert.equal(response.status, 200);
+  assert.equal(result.data.orderNumber, reference);
+  assert.equal(bodyTokenResponse.status, 200);
+  assert.match(bodyTokenResponse.headers.get('set-cookie'), /HttpOnly/i);
+  assert.match(bodyTokenResponse.headers.get('set-cookie'), new RegExp(`Path=/api/payments/guest-verify/${reference}`));
 });
 
 test('JSON bodies over 100 KB return a generic 413 response', async () => {

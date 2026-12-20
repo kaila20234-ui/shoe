@@ -5,6 +5,7 @@ import { useAuth } from '../shared/auth/AuthContext';
 import { ApiClientError } from '../shared/api/client';
 import { formatDate, formatDateTime, formatNaira } from '../shared/lib/format';
 import { resolveAssetUrl } from '../shared/lib/assetUrl';
+import { getPaystackAuthorizationUrl } from '../shared/lib/assetUrlPolicy.js';
 import { Button, EmptyState, Input, Modal, Select, Spinner, StatusBadge } from '../shared/ui';
 import { addGuestCartItem, cartQueryKey, clearGuestCart, loadCart, readGuestCartEntries, setGuestCartItem } from './guestCart';
 import type {
@@ -142,7 +143,7 @@ export function HomePage() {
             { audience: 'kids', label: 'For little feet', image: '/images/shoes-kids.jpg' },
           ] as const).map(({ audience, label, image }) => (
             <Link key={audience} to={`/shop?audience=${audience}`} className="category-tile">
-              <img src={image} alt="" loading="lazy" />
+              <img src={resolveAssetUrl(image)} alt="" loading="lazy" />
               <div className="category-tile__copy"><span>Explore the edit</span><h3>{label} <span aria-hidden="true">↗</span></h3></div>
             </Link>
           ))}
@@ -636,10 +637,9 @@ export function CheckoutPage() {
       client.setQueryData(cartKey, { items: [], subtotal: 0 });
       if (!user) clearGuestCart();
       if (result.paystack) {
-        if (!user && result.guestAccessToken) {
-          window.sessionStorage.setItem(`guest-order:${result.paystack.reference}`, result.guestAccessToken);
-        }
-        window.location.assign(result.paystack.authorizationUrl);
+        const authorizationUrl = getPaystackAuthorizationUrl(result.paystack.authorizationUrl);
+        if (!authorizationUrl) throw new Error('The payment provider returned an invalid checkout URL.');
+        window.location.assign(authorizationUrl);
       } else if (user) navigate(`/orders/${result.order.id}`, { replace: true });
       else setPlacedOrderNumber(result.order.orderNumber);
     },
@@ -690,31 +690,37 @@ export function CheckoutPage() {
 
 export function VerifyPaymentPage() {
   const [params] = useSearchParams();
+  const { user, isLoading: authLoading } = useAuth('customer');
   const reference = params.get('reference') ?? '';
-  const [guestVerification, setGuestVerification] = useState(() => ({
+  const [legacyVerification, setLegacyVerification] = useState(() => ({
     reference,
     token: reference ? window.sessionStorage.getItem(`guest-order:${reference}`) : null,
   }));
   useEffect(() => {
-    setGuestVerification({
+    setLegacyVerification({
       reference,
       token: reference ? window.sessionStorage.getItem(`guest-order:${reference}`) : null,
     });
   }, [reference]);
-  const guestToken = guestVerification.reference === reference ? guestVerification.token : null;
+  const legacyGuestToken = legacyVerification.reference === reference ? legacyVerification.token : null;
+  const isGuest = !user;
   const result = useQuery({
-    queryKey: ['payment-verify', reference, guestToken ? 'guest' : 'customer'],
+    queryKey: ['payment-verify', reference, isGuest ? 'guest' : 'customer', legacyGuestToken ? 'legacy' : 'cookie'],
     queryFn: async () => {
-      if (!guestToken) return customerApi.verifyPayment(reference);
-      return customerApi.verifyGuestPayment(reference, guestToken);
+      if (isGuest) {
+        const order = await customerApi.verifyGuestPayment(reference, legacyGuestToken ?? undefined);
+        if (legacyGuestToken) window.sessionStorage.removeItem(`guest-order:${reference}`);
+        return order;
+      }
+      return customerApi.verifyPayment(reference);
     },
-    enabled: !!reference,
+    enabled: !!reference && !authLoading,
     retry: false,
   });
   if (!reference) return <div className="storefront-page"><PageError message="Payment reference is missing." /></div>;
   if (result.isLoading) return <div className="py-16 text-center"><Loading /><p>Confirming your payment…</p></div>;
-  if (result.isError || !result.data) return <div className="storefront-page payment-result"><PageError message="We could not confirm this payment yet. If your payment went through, check your email for an update." />{guestToken ? <Link to="/shop">Continue shopping</Link> : <Link to="/orders">View my orders</Link>}</div>;
-  return <div className="storefront-page payment-result"><span className="payment-result__icon">✓</span><span className="section-eyebrow">All settled</span><h1>Payment confirmed</h1><p>Order <strong>{result.data.orderNumber}</strong> is being prepared.</p>{guestToken ? <Link to="/shop">Continue shopping <span aria-hidden="true">→</span></Link> : <Link to={`/orders/${result.data.id}`}>View order details <span aria-hidden="true">→</span></Link>}</div>;
+  if (result.isError || !result.data) return <div className="storefront-page payment-result"><PageError message="We could not confirm this payment yet. If your payment went through, check your email for an update." />{isGuest ? <Link to="/shop">Continue shopping</Link> : <Link to="/orders">View my orders</Link>}</div>;
+  return <div className="storefront-page payment-result"><span className="payment-result__icon">✓</span><span className="section-eyebrow">All settled</span><h1>Payment confirmed</h1><p>Order <strong>{result.data.orderNumber}</strong> is being prepared.</p>{isGuest ? <Link to="/shop">Continue shopping <span aria-hidden="true">→</span></Link> : <Link to={`/orders/${result.data.id}`}>View order details <span aria-hidden="true">→</span></Link>}</div>;
 }
 
 export function OrdersPage() {

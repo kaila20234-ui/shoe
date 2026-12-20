@@ -96,7 +96,7 @@ instance.interceptors.response.use(
         return await instance(requestConfig);
       } catch (refreshError) {
         if (!(refreshError instanceof ApiClientError) || refreshError.status !== 401) {
-          console.error('Unable to refresh the current session.', refreshError);
+          console.error('Unable to refresh the current session.');
         }
         setAccessToken(session, null);
       }

@@ -229,7 +229,6 @@ export interface CheckoutRequest {
 }
 export interface CheckoutResponse {
   order: Order;
-  guestAccessToken?: string;
   paystack?: { authorizationUrl: string; reference: string }; // only for paymentMethod 'paystack'
 }
 export interface Transaction {
