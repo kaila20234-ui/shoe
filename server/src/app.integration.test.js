@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
 import { after, before, test } from 'node:test';
 import { unlink } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import app from './app.js';
 import { uploadsDirectory } from './config/uploads.js';
 import { AuditLog, MaintenanceSetting, Order, Transaction, User } from './models/index.js';
+import { protectedRouteGroups } from './routes.js';
 
 const webhookSecret = 'express-webhook-integration-test-secret';
 const jwtSecret = 'express-upload-integration-test-secret';
@@ -187,59 +189,66 @@ function uploadToken(subject) {
   return jwt.sign({ sub: subject, ver: 0 }, jwtSecret, { algorithm: 'HS256' });
 }
 
-test('every admin and owner API route rejects requests without an authenticated session', async (t) => {
-  t.mock.method(MaintenanceSetting, 'findById', async () => ({ enabled: false }));
-  const protectedRoutes = [
-    ['GET', '/api/admin/dashboard/summary'],
-    ['GET', '/api/admin/settings'],
-    ['PATCH', '/api/admin/settings'],
-    ['GET', '/api/admin/settings/maintenance'],
-    ['PATCH', '/api/admin/settings/maintenance'],
-    ['GET', '/api/admin/products'],
-    ['POST', '/api/admin/products'],
-    ['PATCH', '/api/admin/products/product-id'],
-    ['DELETE', '/api/admin/products/product-id'],
-    ['PATCH', '/api/admin/products/product-id/stock'],
-    ['GET', '/api/admin/inventory/low-stock'],
-    ['POST', '/api/admin/uploads/image'],
-    ['POST', '/api/admin/uploads/model'],
-    ['GET', '/api/admin/orders'],
-    ['GET', '/api/admin/orders/order-id'],
-    ['PATCH', '/api/admin/orders/order-id/status'],
-    ['GET', '/api/admin/delivery-zones'],
-    ['POST', '/api/admin/delivery-zones'],
-    ['PATCH', '/api/admin/delivery-zones/zone-id'],
-    ['DELETE', '/api/admin/delivery-zones/zone-id'],
-    ['GET', '/api/admin/discounts'],
-    ['POST', '/api/admin/discounts'],
-    ['PATCH', '/api/admin/discounts/discount-id'],
-    ['DELETE', '/api/admin/discounts/discount-id'],
-    ['GET', '/api/admin/reviews'],
-    ['PATCH', '/api/admin/reviews/review-id'],
-    ['GET', '/api/admin/returns'],
-    ['PATCH', '/api/admin/returns/return-id'],
-    ['GET', '/api/admin/newsletter/subscribers'],
-    ['GET', '/api/admin/complaints'],
-    ['GET', '/api/admin/complaints/reference'],
-    ['PATCH', '/api/admin/complaints/reference/status'],
-    ['POST', '/api/admin/complaints/reference/messages'],
-    ['POST', '/api/admin/admins'],
-    ['GET', '/api/admin/customers'],
-    ['PATCH', '/api/admin/customers/customer-id/status'],
-    ['GET', '/api/owner/transactions/export'],
-    ['GET', '/api/owner/transactions/transaction-id'],
-    ['GET', '/api/owner/transactions'],
-    ['GET', '/api/owner/reports/summary'],
-    ['GET', '/api/owner/reports/top-products'],
-    ['GET', '/api/audit-logs'],
-  ];
+function protectedRouteRequests() {
+  return protectedRouteGroups.flatMap(({ prefix, router: protectedRouter, roles }) => (
+    protectedRouter.stack.flatMap((layer) => {
+      if (!layer.route) return [];
+      const path = layer.route.path.replace(/:([A-Za-z0-9_]+)/g, (_match, name) => (
+        name === 'reference' ? 'CS-20261220-12345' : '000000000000000000000000'
+      ));
+      return Object.keys(layer.route.methods)
+        .filter((method) => method !== 'head')
+        .map((method) => ({
+          method: method.toUpperCase(),
+          path: `/api${prefix}${path}`,
+          roles,
+        }));
+    })
+  ));
+}
 
-  for (const [method, path] of protectedRoutes) {
-    const response = await fetch(`${origin}${path}`, { method });
-    assert.ok(
-      response.status === 401 || response.status === 403,
-      `${method} ${path} returned ${response.status}`,
-    );
+async function requestProtectedRoute(route, token) {
+  const headers = token ? { authorization: `Bearer ${token}` } : {};
+  if (['POST', 'PUT', 'PATCH'].includes(route.method)) {
+    headers['content-type'] = 'application/json';
+  }
+  return fetch(`${origin}${route.path}`, {
+    method: route.method,
+    headers,
+    ...(['POST', 'PUT', 'PATCH'].includes(route.method) ? { body: '{}' } : {}),
+  });
+}
+
+test('every registered admin and owner route enforces its staff role', async (t) => {
+  t.mock.method(MaintenanceSetting, 'findById', async () => ({ enabled: false }));
+  const previousBufferTimeout = mongoose.get('bufferTimeoutMS');
+  mongoose.set('bufferTimeoutMS', 1);
+  t.after(() => mongoose.set('bufferTimeoutMS', previousBufferTimeout));
+  t.mock.method(console, 'error', () => {});
+  const requests = protectedRouteRequests();
+  assert.ok(requests.length > 0);
+
+  for (const route of requests) {
+    const unauthenticated = await requestProtectedRoute(route);
+    assert.equal(unauthenticated.status, 401, `${route.method} ${route.path} without a token`);
+  }
+
+  configureUser(t, 'customer');
+  const customerToken = uploadToken('protected-route-customer');
+  for (const route of requests) {
+    const customerResponse = await requestProtectedRoute(route, customerToken);
+    assert.equal(customerResponse.status, 403, `${route.method} ${route.path} with a customer token`);
+  }
+
+  const staffRoles = [...new Set(requests.flatMap(({ roles }) => roles))];
+  for (const role of staffRoles) {
+    configureUser(t, role);
+    const staffToken = uploadToken(`protected-route-${role}`);
+    for (const route of requests.filter(({ roles }) => roles.includes(role))) {
+      const staffResponse = await requestProtectedRoute(route, staffToken);
+      assert.notEqual(staffResponse.status, 401, `${route.method} ${route.path} rejected ${role}`);
+      assert.notEqual(staffResponse.status, 403, `${route.method} ${route.path} rejected ${role}`);
+    }
   }
 });
 

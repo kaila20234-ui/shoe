@@ -44,9 +44,15 @@ router.use('/complaints', complaintsRouter);
 router.use('/orders', ordersRouter);
 router.use('/payments', paymentsRouter);
 router.use('/returns', returnsRouter);
-router.use('/admin', authenticate, authorize('admin'), adminUsersRouter);
-router.use('/admin', authenticate, authorize('admin'), adminRouter);
-router.use('/owner', authenticate, authorize('owner', 'admin'), readOnlyResource, ownerRouter);
-router.use('/audit-logs', authenticate, authorize('owner', 'admin'), readOnlyResource, auditLogsRouter);
+export const protectedRouteGroups = [
+  { prefix: '/admin', router: adminUsersRouter, roles: ['admin'] },
+  { prefix: '/admin', router: adminRouter, roles: ['admin'] },
+  { prefix: '/owner', router: ownerRouter, roles: ['owner', 'admin'], middleware: [readOnlyResource] },
+  { prefix: '/audit-logs', router: auditLogsRouter, roles: ['owner', 'admin'], middleware: [readOnlyResource] },
+];
+
+for (const { prefix, router: protectedRouter, roles, middleware = [] } of protectedRouteGroups) {
+  router.use(prefix, authenticate, authorize(...roles), ...middleware, protectedRouter);
+}
 
 export default router;
