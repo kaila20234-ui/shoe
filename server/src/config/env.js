@@ -30,7 +30,7 @@ export const config = {
   trustProxy: trustProxyValue
     ? (/^\d+$/.test(trustProxyValue) ? Number(trustProxyValue) : trustProxyValue)
     : false,
-  modelAssetHosts: (process.env.MODEL_ASSET_HOSTS || '')
+  modelUrlAllowedHosts: (process.env.MODEL_URL_ALLOWED_HOSTS || '')
     .split(',')
     .map((host) => host.trim().toLowerCase())
     .filter(Boolean),
@@ -65,18 +65,18 @@ export function validateEnvironment(env = process.env) {
     } catch {
       throw new Error('CLIENT_URL must be a valid absolute URL');
     }
-    for (const host of (env.MODEL_ASSET_HOSTS || '').split(',').map((value) => value.trim()).filter(Boolean)) {
+    for (const host of (env.MODEL_URL_ALLOWED_HOSTS || '').split(',').map((value) => value.trim()).filter(Boolean)) {
       let parsedHost;
       try {
         parsedHost = new URL(`https://${host}`);
       } catch {
-        throw new Error('MODEL_ASSET_HOSTS must contain comma-separated hostnames');
+        throw new Error('MODEL_URL_ALLOWED_HOSTS must contain comma-separated hostnames');
       }
       if (host.includes('*')
         || parsedHost.hostname !== host.toLowerCase()
         || parsedHost.port
         || parsedHost.pathname !== '/') {
-        throw new Error('MODEL_ASSET_HOSTS must contain hostnames only, without ports, paths, or wildcards');
+        throw new Error('MODEL_URL_ALLOWED_HOSTS must contain hostnames only, without ports, paths, or wildcards');
       }
     }
     if (clientUrl.protocol !== 'http:' && clientUrl.protocol !== 'https:') {

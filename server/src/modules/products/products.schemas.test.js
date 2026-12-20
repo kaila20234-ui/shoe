@@ -14,39 +14,42 @@ const product = {
   variants: [{ sku: 'TEST-42', size: 42, color: 'Black', stock: 2 }],
 };
 
-test('product schemas accept HTTPS GLB and GLTF URLs with query strings', () => {
-  const assetHost = new URL(config.clientUrl).hostname;
-  const glbUrl = `https://${assetHost}/shoe.glb?signature=abc`;
-  const gltfUrl = `https://${assetHost}/shoe.GLTF?download=1`;
-  assert.equal(productInputSchema.parse({ ...product, modelUrl: glbUrl }).modelUrl, glbUrl);
-  assert.equal(productInputSchema.parse({ ...product, modelUrl: gltfUrl }).modelUrl, gltfUrl);
-});
-
-test('product schemas permit only configured external model asset hosts', () => {
-  const configuredHosts = [...config.modelAssetHosts];
-  config.modelAssetHosts.push('cdn.example');
+test('product schemas permit only explicitly configured external model asset hosts', () => {
+  const configuredHosts = [...config.modelUrlAllowedHosts];
+  config.modelUrlAllowedHosts.splice(0, config.modelUrlAllowedHosts.length, 'cdn.example');
   try {
-    const modelUrl = 'https://cdn.example/shoe.glb';
-    assert.equal(productInputSchema.parse({ ...product, modelUrl }).modelUrl, modelUrl);
-    assert.equal(
-      productInputSchema.safeParse({ ...product, modelUrl: 'https://other.example/shoe.glb' }).success,
-      false,
-    );
+    for (const modelUrl of [
+      'https://cdn.example/shoe.glb?signature=abc',
+      'https://cdn.example/shoe.GLTF?download=1',
+    ]) {
+      assert.equal(productInputSchema.parse({ ...product, modelUrl }).modelUrl, modelUrl);
+    }
+    for (const modelUrl of [
+      'https://other.example/shoe.glb',
+      'http://cdn.example/shoe.glb',
+      'https://user:pass@cdn.example/shoe.glb',
+      'https://cdn.example:8443/shoe.glb',
+      'https://cdn.example/shoe.obj',
+      'https://cdn.example/shoe?file=shoe.glb',
+      'not-a-url',
+    ]) {
+      assert.equal(productInputSchema.safeParse({ ...product, modelUrl }).success, false, modelUrl);
+    }
   } finally {
-    config.modelAssetHosts.splice(0, config.modelAssetHosts.length, ...configuredHosts);
+    config.modelUrlAllowedHosts.splice(0, config.modelUrlAllowedHosts.length, ...configuredHosts);
   }
 });
 
-test('product schemas reject insecure URLs and URLs without a supported file extension', () => {
-  for (const modelUrl of [
-    'http://example.com/shoe.glb',
-    'https://example.com/shoe.obj',
-    'https://example.com/shoe?file=shoe.glb',
-    'https://untrusted.example/shoe.glb',
-    'https://user:pass@localhost/shoe.glb',
-    'not-a-url',
-  ]) {
-    assert.equal(productInputSchema.safeParse({ ...product, modelUrl }).success, false, modelUrl);
+test('product schemas reject all external model hosts when the allowlist is empty', () => {
+  const configuredHosts = [...config.modelUrlAllowedHosts];
+  config.modelUrlAllowedHosts.splice(0, config.modelUrlAllowedHosts.length);
+  try {
+    assert.equal(
+      productInputSchema.safeParse({ ...product, modelUrl: 'https://store.example/shoe.glb' }).success,
+      false,
+    );
+  } finally {
+    config.modelUrlAllowedHosts.splice(0, config.modelUrlAllowedHosts.length, ...configuredHosts);
   }
 });
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'r
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { Audience, Product, ShoeType } from '../../shared/types';
 import { api } from '../../shared/api/client';
+import { isValidModelUrl } from '../../shared/lib/modelUrl.js';
 import { useToast } from '../../shared/ui';
 import { useAdminDataStore } from '../components/AdminDataStore';
 import { Section } from '../components/ui';
@@ -9,16 +10,10 @@ import { Section } from '../components/ui';
 const audiences: Audience[] = ['men', 'women', 'kids'];
 const shoeTypes: ShoeType[] = ['sneakers', 'formal', 'sandals', 'boots', 'sports'];
 const maxModelFileSize = 20 * 1024 * 1024;
-
-function isValidModelUrl(value: string) {
-  if (/^\/uploads\/models\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.glb$/i.test(value)) return true;
-  try {
-    const url = new URL(value);
-    return url.protocol === 'https:' && /\.(?:glb|gltf)$/i.test(url.pathname);
-  } catch {
-    return false;
-  }
-}
+const allowedModelHosts = (import.meta.env.VITE_MODEL_URL_ALLOWED_HOSTS ?? '')
+  .split(',')
+  .map((host: string) => host.trim().toLowerCase())
+  .filter(Boolean);
 
 export function ProductEditorPage() {
   const { id } = useParams();
@@ -104,8 +99,8 @@ export function ProductEditorPage() {
       setModelUploadError('GLB model must be 20 MB or smaller.');
       return;
     }
-    if (!modelFile && normalizedModelUrl && !isValidModelUrl(normalizedModelUrl)) {
-      setError('3D model URL must be an HTTPS link ending in .glb or .gltf.');
+    if (!modelFile && normalizedModelUrl && !isValidModelUrl(normalizedModelUrl, allowedModelHosts)) {
+      setError('3D model URL must use HTTPS and a configured model host, or be an uploaded GLB.');
       return;
     }
     const priceKobo = Math.round(Number(price) * 100);
@@ -222,7 +217,7 @@ export function ProductEditorPage() {
             <label>Product name<input required value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Classic leather trainer" /></label>
             <label>Brand<input required value={brand} onChange={(event) => setBrand(event.target.value)} placeholder="e.g. Northline" /></label>
             <label className="is-wide">Description<textarea value={description} onChange={(event) => setDescription(event.target.value)} rows={3} placeholder="Describe the materials, fit, and standout details." /></label>
-            <label className="is-wide">3D model URL <span className="admin-field-suffix">Optional · HTTPS .glb or .gltf</span><input type="text" inputMode="url" value={modelUrl} onChange={(event) => { setModelUrl(event.target.value); setModelUploadError(''); setModelUploadProgress(null); if (modelFile) { setModelFile(null); if (modelFileInputRef.current) modelFileInputRef.current.value = ''; } }} placeholder="https://example.com/shoe.glb" /></label>
+            <label className="is-wide">3D model URL <span className="admin-field-suffix">Optional · allowlisted HTTPS host</span><input type="text" inputMode="url" value={modelUrl} onChange={(event) => { setModelUrl(event.target.value); setModelUploadError(''); setModelUploadProgress(null); if (modelFile) { setModelFile(null); if (modelFileInputRef.current) modelFileInputRef.current.value = ''; } }} placeholder="https://cdn.example.com/shoe.glb" /></label>
             <label className="is-wide">Or upload a GLB file <span className="admin-field-suffix">Maximum 20 MB</span><input ref={modelFileInputRef} type="file" accept=".glb,model/gltf-binary,application/octet-stream" onChange={handleModelFileChange} /></label>
             {modelUploadProgress !== null && <div className="is-wide" role="status" aria-live="polite"><progress aria-label="3D model upload progress" max={100} value={modelUploadProgress} /> <span>{modelUploadProgress === 100 ? '3D model uploaded.' : `Uploading 3D model: ${modelUploadProgress}%`}</span></div>}
             {modelUploadError && <p className="admin-error is-wide" role="alert">{modelUploadError}</p>}

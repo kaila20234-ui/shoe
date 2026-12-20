@@ -22,12 +22,12 @@ test('environment validation rejects JWT secrets shorter than 32 bytes', () => {
 test('model asset allowlist accepts hostnames only', () => {
   assert.doesNotThrow(() => validateEnvironment({
     ...validEnvironment,
-    MODEL_ASSET_HOSTS: 'cdn.example,assets.example',
+    MODEL_URL_ALLOWED_HOSTS: 'cdn.example,assets.example',
   }));
   for (const invalidHosts of ['*.example.com', 'cdn.example:8443', 'cdn.example/path']) {
     assert.throws(
-      () => validateEnvironment({ ...validEnvironment, MODEL_ASSET_HOSTS: invalidHosts }),
-      /MODEL_ASSET_HOSTS/i,
+      () => validateEnvironment({ ...validEnvironment, MODEL_URL_ALLOWED_HOSTS: invalidHosts }),
+      /MODEL_URL_ALLOWED_HOSTS/i,
     );
   }
 });
