@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+uploads/
+*.pem
+*.key
+*.p12
+*.pfx
+*.p8
+*.jks
+*.keystore

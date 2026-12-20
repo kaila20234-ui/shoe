@@ -22,14 +22,19 @@ loadEnv();
 
 const trustProxyValue = process.env.TRUST_PROXY?.trim();
 
+function parseTrustProxy(value) {
+  if (!value) return false;
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  return /^\d+$/.test(value) ? Number(value) : value;
+}
+
 export const config = {
   port: Number(process.env.PORT || 5000),
   mongoUri: process.env.MONGODB_URI,
   jwtSecret: process.env.JWT_SECRET,
   redisUrl: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
-  trustProxy: trustProxyValue
-    ? (/^\d+$/.test(trustProxyValue) ? Number(trustProxyValue) : trustProxyValue)
-    : false,
+  trustProxy: parseTrustProxy(trustProxyValue),
   modelUrlAllowedHosts: (process.env.MODEL_URL_ALLOWED_HOSTS || '')
     .split(',')
     .map((host) => host.trim().toLowerCase())
@@ -51,15 +56,37 @@ export const config = {
 export function validateEnvironment(env = process.env) {
   const required = ['JWT_SECRET', 'MONGODB_URI', 'PAYSTACK_SECRET_KEY', 'PAYSTACK_PUBLIC_KEY'];
   if (env.NODE_ENV === 'production') {
-    required.push('CLIENT_URL', 'SMTP_HOST', 'MAIL_FROM', 'REDIS_URL', 'MFA_ENCRYPTION_KEY');
+    required.push('CLIENT_URL', 'SMTP_HOST', 'MAIL_FROM', 'REDIS_URL', 'MFA_ENCRYPTION_KEY', 'TRUST_PROXY');
   }
   const missing = required.filter((key) => !env[key]?.trim());
   if (missing.length) {
     throw new Error(`Missing required environment variables: ${missing.join(', ')}`);
   }
-  if (env.JWT_SECRET?.trim()
-    && Buffer.byteLength(env.JWT_SECRET.trim(), 'utf8') < 32) {
+  const jwtSecret = env.JWT_SECRET?.trim();
+  if (jwtSecret && Buffer.byteLength(jwtSecret, 'utf8') < 32) {
     throw new Error('JWT_SECRET must be at least 32 bytes');
+  }
+  if (jwtSecret && (
+    /changeme|change-me|secret|password|placeholder|replace|example|sample|dummy/i.test(jwtSecret)
+    || new Set(jwtSecret).size < 8
+  )) {
+    throw new Error('JWT_SECRET must be a non-placeholder random secret');
+  }
+
+  if (env.NODE_ENV === 'production') {
+    let mongoUrl;
+    try {
+      mongoUrl = new URL(env.MONGODB_URI);
+    } catch {
+      throw new Error('MONGODB_URI must be a valid MongoDB connection string');
+    }
+    const usesTls = mongoUrl.protocol === 'mongodb+srv:'
+      || (mongoUrl.protocol === 'mongodb:'
+        && ['tls', 'ssl'].some((key) => ['true', '1'].includes(mongoUrl.searchParams.get(key)?.toLowerCase())));
+    if (!usesTls) throw new Error('MONGODB_URI must use TLS in production');
+    if (!env.PAYSTACK_SECRET_KEY?.startsWith('sk_live_')) {
+      throw new Error('PAYSTACK_SECRET_KEY must use a live Paystack key in production');
+    }
   }
 
   if (env.CLIENT_URL?.trim()) {
