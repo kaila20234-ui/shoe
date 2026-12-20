@@ -15,7 +15,21 @@ const pendingOrder = {
   customerEmail: 'customer@example.com',
 };
 
+function disableSmtp(t) {
+  const previousHost = process.env.SMTP_HOST;
+  const previousMailFrom = process.env.MAIL_FROM;
+  delete process.env.SMTP_HOST;
+  delete process.env.MAIL_FROM;
+  t.after(() => {
+    if (previousHost === undefined) delete process.env.SMTP_HOST;
+    else process.env.SMTP_HOST = previousHost;
+    if (previousMailFrom === undefined) delete process.env.MAIL_FROM;
+    else process.env.MAIL_FROM = previousMailFrom;
+  });
+}
+
 test('verified Paystack payment marks the order and transaction paid', async (t) => {
+  disableSmtp(t);
   const updatedOrder = { ...pendingOrder, paymentStatus: 'paid', status: 'paid' };
   t.mock.method(Order, 'findOne', async () => pendingOrder);
   t.mock.method(Order, 'findOneAndUpdate', async (filter, update) => {
@@ -50,20 +64,49 @@ test('duplicate payment confirmation does not append another paid transition', a
   assert.equal(transactionUpdate.mock.callCount(), 1);
 });
 
-test('payment confirmation rejects an amount mismatch without changing records', async (t) => {
+test('payment confirmation flags amount and currency mismatches for review without paying the order', async (t) => {
   t.mock.method(Order, 'findOne', async () => pendingOrder);
   const orderUpdate = t.mock.method(Order, 'findOneAndUpdate', async () => {
     throw new Error('Mismatched payments must not update orders');
   });
+  const transactionUpdate = t.mock.method(Transaction, 'updateOne', async (filter, update) => {
+    assert.equal(filter.reference, payment.reference);
+    assert.equal(update.$set.status, 'needs_review');
+    return { matchedCount: 1, modifiedCount: 1 };
+  });
 
-  await assert.rejects(
-    confirmSuccessfulPayment({ ...payment, amount: payment.amount + 1 }),
-    (error) => error instanceof ApiError && error.status === 400,
-  );
+  for (const mismatch of [
+    { ...payment, amount: payment.amount + 1 },
+    { ...payment, currency: 'USD' },
+  ]) {
+    await assert.rejects(
+      confirmSuccessfulPayment(mismatch),
+      (error) => error instanceof ApiError && error.status === 400,
+    );
+  }
   assert.equal(orderUpdate.mock.callCount(), 0);
+  assert.equal(transactionUpdate.mock.callCount(), 2);
+});
+
+test('duplicate successful payment replay sends the order email only once', async (t) => {
+  disableSmtp(t);
+  let currentOrder = pendingOrder;
+  t.mock.method(Order, 'findOne', async () => currentOrder);
+  t.mock.method(Order, 'findOneAndUpdate', async () => {
+    currentOrder = { ...pendingOrder, paymentStatus: 'paid', status: 'paid' };
+    return currentOrder;
+  });
+  t.mock.method(Transaction, 'updateOne', async () => ({ matchedCount: 1, modifiedCount: 1 }));
+  const emailLog = t.mock.method(console, 'info', () => {});
+
+  await confirmSuccessfulPayment(payment);
+  await confirmSuccessfulPayment(payment);
+
+  assert.equal(emailLog.mock.calls.filter(({ arguments: [message] }) => String(message).startsWith('Mail to ')).length, 1);
 });
 
 test('customer verification marks a simulated successful payment as paid', async (t) => {
+  disableSmtp(t);
   const previousSecret = process.env.PAYSTACK_SECRET_KEY;
   const previousEnvironment = process.env.NODE_ENV;
   process.env.PAYSTACK_SECRET_KEY = 'sk_test_local_simulated';
@@ -91,6 +134,7 @@ test('customer verification marks a simulated successful payment as paid', async
 });
 
 test('guest verification requires its checkout token and confirms payment', async (t) => {
+  disableSmtp(t);
   const previousSecret = process.env.PAYSTACK_SECRET_KEY;
   const previousEnvironment = process.env.NODE_ENV;
   process.env.PAYSTACK_SECRET_KEY = 'sk_test_local_simulated';

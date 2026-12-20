@@ -25,6 +25,19 @@ function configureSecret(t) {
   });
 }
 
+function disableSmtp(t) {
+  const previousHost = process.env.SMTP_HOST;
+  const previousMailFrom = process.env.MAIL_FROM;
+  delete process.env.SMTP_HOST;
+  delete process.env.MAIL_FROM;
+  t.after(() => {
+    if (previousHost === undefined) delete process.env.SMTP_HOST;
+    else process.env.SMTP_HOST = previousHost;
+    if (previousMailFrom === undefined) delete process.env.MAIL_FROM;
+    else process.env.MAIL_FROM = previousMailFrom;
+  });
+}
+
 function webhookRequest(event, signatureOverride) {
   const body = Buffer.from(JSON.stringify(event));
   const signature = signatureOverride ?? createHmac('sha512', process.env.PAYSTACK_SECRET_KEY)
@@ -55,6 +68,7 @@ function successEvent(overrides = {}) {
 
 test('webhook accepts a valid signature and repeated delivery is idempotent', async (t) => {
   configureSecret(t);
+  disableSmtp(t);
   let paidOrder;
   const paid = { ...pendingOrder, status: 'paid', paymentStatus: 'paid' };
   t.mock.method(Order, 'findOne', async () => paidOrder ?? pendingOrder);
@@ -89,12 +103,17 @@ test('webhook logs and rejects an amount mismatch', async (t) => {
   const orderUpdate = t.mock.method(Order, 'findOneAndUpdate', async () => {
     throw new Error('Mismatched payments must not update records');
   });
+  const transactionUpdate = t.mock.method(Transaction, 'updateOne', async (_filter, update) => {
+    assert.equal(update.$set.status, 'needs_review');
+    return { matchedCount: 1, modifiedCount: 1 };
+  });
   const errorLog = t.mock.method(console, 'error', () => {});
   const { req, res } = webhookRequest(successEvent({ amount: payment.amount + 1 }));
 
   await assert.rejects(paystackWebhook(req, res), (error) => error instanceof ApiError && error.status === 400);
 
   assert.equal(orderUpdate.mock.callCount(), 0);
+  assert.equal(transactionUpdate.mock.callCount(), 1);
   assert.equal(errorLog.mock.calls[0].arguments[0], 'Paystack charge.success could not be reconciled.');
   assert.equal(errorLog.mock.calls[0].arguments[1].reference, reference);
   assert.equal(errorLog.mock.calls[0].arguments[1].event, 'charge.success');

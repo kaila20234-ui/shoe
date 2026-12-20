@@ -8,6 +8,10 @@ export async function confirmSuccessfulPayment({ reference, amount, currency }) 
   const order = await Order.findOne({ orderNumber: reference, paymentMethod: 'paystack' });
   if (!order) throw new ApiError(404, 'NOT_FOUND', 'Paystack order not found');
   if (currency !== 'NGN' || amount !== order.total) {
+    const review = await Transaction.updateOne({ reference }, { $set: { status: 'needs_review' } });
+    if (!review.matchedCount) {
+      throw new ApiError(500, 'INTERNAL', `Could not flag Paystack transaction ${reference} for manual review`);
+    }
     throw new ApiError(400, 'PAYMENT_FAILED', 'Paystack amount or currency does not match the order');
   }
   if (order.paymentStatus === 'paid') {
