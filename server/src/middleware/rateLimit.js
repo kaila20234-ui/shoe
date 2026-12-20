@@ -1,34 +1,30 @@
+import { createHash } from 'node:crypto';
+import { incrementRateLimit } from '../utils/redis.js';
+import ApiError from '../utils/ApiError.js';
+
 export function requestRateLimit({
   windowMs = 15 * 60 * 1000,
   max = 100,
   message = 'Too many requests; try again later',
+  increment = incrementRateLimit,
 } = {}) {
-  const requests = new Map();
-  let nextCleanup = Date.now() + windowMs;
-  return (req, res, next) => {
-    const now = Date.now();
-    if (now >= nextCleanup) {
-      for (const [ip, entry] of requests) {
-        if (entry.resetAt <= now) requests.delete(ip);
+  return async (req, res, next) => {
+    try {
+      const identifier = createHash('sha256')
+        .update(`${req.ip}:${req.method}:${req.baseUrl}${req.path}`)
+        .digest('hex');
+      const { count, ttl } = await increment(`rate-limit:${identifier}`, windowMs);
+      if (count > max) {
+        res.setHeader('Retry-After', String(Math.max(1, Math.ceil(ttl / 1000))));
+        return res.status(429).json({
+          success: false,
+          error: { code: 'CONFLICT', message },
+        });
       }
-      nextCleanup = now + windowMs;
-    }
-    const key = req.ip;
-    const current = requests.get(key);
-    if (!current || current.resetAt <= now) {
-      requests.set(key, { count: 1, resetAt: now + windowMs });
       return next();
+    } catch (error) {
+      console.error('Redis-backed rate limit failed:', error);
+      return next(new ApiError(503, 'INTERNAL', 'Request protection is temporarily unavailable'));
     }
-
-    if (current.count >= max) {
-      res.setHeader('Retry-After', String(Math.ceil((current.resetAt - now) / 1000)));
-      return res.status(429).json({
-        success: false,
-        error: { code: 'CONFLICT', message },
-      });
-    }
-
-    current.count += 1;
-    return next();
   };
 }

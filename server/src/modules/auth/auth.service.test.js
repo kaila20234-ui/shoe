@@ -27,6 +27,10 @@ test('registration creates a pending account and does not issue a session', asyn
 
   t.mock.method(StoreSettings, 'findById', async () => null);
   t.mock.method(User, 'exists', async () => null);
+  t.mock.method(globalThis, 'fetch', async () => ({
+    ok: true,
+    text: async () => `${'0'.repeat(35)}:0\r\n`,
+  }));
   const create = t.mock.method(User, 'create', async (user) => ({ email: user.email }));
   const result = await register({
     name: 'Customer',
@@ -85,12 +89,14 @@ test('email verification marks the account verified and is safe to repeat', asyn
 
 test('verification resend is skipped when the account is missing or still cooling down', async (t) => {
   const update = t.mock.method(User, 'findOneAndUpdate', async () => null);
+  const info = t.mock.method(console, 'info', () => {});
 
   await resendVerification('customer@example.com');
 
   assert.equal(update.mock.callCount(), 1);
   assert.equal(update.mock.calls[0].arguments[0].email, 'customer@example.com');
   assert.equal(update.mock.calls[0].arguments[0].emailVerified, false);
+  assert.equal(info.mock.callCount(), 1);
 });
 
 test('customers cannot log in before verifying their email', async (t) => {
@@ -99,10 +105,64 @@ test('customers cannot log in before verifying their email', async (t) => {
     emailVerified: false,
     isActive: true,
   };
-  t.mock.method(User, 'findOne', async () => user);
+  t.mock.method(User, 'findOne', () => ({ select: async () => user }));
 
   await assert.rejects(
     login({ body: { email: 'customer@example.com', password: 'correct-password' } }, {}),
     (error) => error.status === 403 && /verify your email/i.test(error.message),
   );
+});
+
+test('login performs a dummy password comparison when the email is not registered', async (t) => {
+  t.mock.method(User, 'findOne', () => ({ select: async () => null }));
+
+  await assert.rejects(
+    login({ body: { email: 'unknown@example.com', password: 'incorrect-password' } }, {}),
+    (error) => error.status === 401 && error.message === 'Email or password is incorrect',
+  );
+});
+
+test('five bad password attempts lock an account for fifteen minutes', async (t) => {
+  const user = {
+    passwordHash: await bcrypt.hash('correct-password', 4),
+    emailVerified: true,
+    isActive: true,
+    _id: 'failed-login-test',
+    loginFailureCount: 0,
+    async save() {},
+  };
+  t.mock.method(User, 'findOne', () => ({ select: async () => user }));
+  t.mock.method(User, 'findByIdAndUpdate', async () => {
+    const expiredLock = user.loginLockedUntil && user.loginLockedUntil.getTime() <= Date.now();
+    user.loginFailureCount = (expiredLock ? 0 : user.loginFailureCount) + 1;
+    user.loginLockedUntil = user.loginFailureCount >= 5
+      ? new Date(Date.now() + 15 * 60 * 1000)
+      : undefined;
+    return user;
+  });
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    await assert.rejects(
+      login({ body: { email: 'customer@example.com', password: 'wrong-password' } }, {}),
+      (error) => {
+        assert.equal(error.status, 401, `lockout attempt ${attempt + 1}; count ${user.loginFailureCount}`);
+        return true;
+      },
+    );
+  }
+
+  assert.equal(user.loginFailureCount, 5);
+  assert.ok(user.loginLockedUntil.getTime() > Date.now());
+  await assert.rejects(
+    login({ body: { email: 'customer@example.com', password: 'correct-password' } }, {}),
+    (error) => error.status === 401,
+  );
+
+  user.loginLockedUntil = new Date(Date.now() - 1);
+  await assert.rejects(
+    login({ body: { email: 'customer@example.com', password: 'wrong-password' } }, {}),
+    (error) => error.status === 401,
+  );
+  assert.equal(user.loginFailureCount, 1);
+  assert.equal(user.loginLockedUntil, undefined);
 });

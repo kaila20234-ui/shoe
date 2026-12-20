@@ -20,11 +20,20 @@ export function loadEnv() {
 
 loadEnv();
 
+const trustProxyValue = process.env.TRUST_PROXY?.trim();
+
 export const config = {
   port: Number(process.env.PORT || 5000),
   mongoUri: process.env.MONGODB_URI,
   jwtSecret: process.env.JWT_SECRET,
-  jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
+  redisUrl: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
+  trustProxy: trustProxyValue
+    ? (/^\d+$/.test(trustProxyValue) ? Number(trustProxyValue) : trustProxyValue)
+    : false,
+  modelAssetHosts: (process.env.MODEL_ASSET_HOSTS || '')
+    .split(',')
+    .map((host) => host.trim().toLowerCase())
+    .filter(Boolean),
   clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
   mailFrom: process.env.MAIL_FROM || 'Shoe Store <no-reply@shoestore.test>',
   smtp: {
@@ -37,10 +46,16 @@ export const config = {
 
 export function validateEnvironment(env = process.env) {
   const required = ['JWT_SECRET', 'MONGODB_URI', 'PAYSTACK_SECRET_KEY', 'PAYSTACK_PUBLIC_KEY'];
-  if (env.NODE_ENV === 'production') required.push('CLIENT_URL', 'SMTP_HOST', 'MAIL_FROM');
+  if (env.NODE_ENV === 'production') {
+    required.push('CLIENT_URL', 'SMTP_HOST', 'MAIL_FROM', 'REDIS_URL', 'MFA_ENCRYPTION_KEY');
+  }
   const missing = required.filter((key) => !env[key]?.trim());
   if (missing.length) {
     throw new Error(`Missing required environment variables: ${missing.join(', ')}`);
+  }
+  if (env.JWT_SECRET?.trim()
+    && Buffer.byteLength(env.JWT_SECRET.trim(), 'utf8') < 32) {
+    throw new Error('JWT_SECRET must be at least 32 bytes');
   }
 
   if (env.CLIENT_URL?.trim()) {
@@ -49,6 +64,20 @@ export function validateEnvironment(env = process.env) {
       clientUrl = new URL(env.CLIENT_URL);
     } catch {
       throw new Error('CLIENT_URL must be a valid absolute URL');
+    }
+    for (const host of (env.MODEL_ASSET_HOSTS || '').split(',').map((value) => value.trim()).filter(Boolean)) {
+      let parsedHost;
+      try {
+        parsedHost = new URL(`https://${host}`);
+      } catch {
+        throw new Error('MODEL_ASSET_HOSTS must contain comma-separated hostnames');
+      }
+      if (host.includes('*')
+        || parsedHost.hostname !== host.toLowerCase()
+        || parsedHost.port
+        || parsedHost.pathname !== '/') {
+        throw new Error('MODEL_ASSET_HOSTS must contain hostnames only, without ports, paths, or wildcards');
+      }
     }
     if (clientUrl.protocol !== 'http:' && clientUrl.protocol !== 'https:') {
       throw new Error('CLIENT_URL must use HTTP or HTTPS');
@@ -59,6 +88,10 @@ export function validateEnvironment(env = process.env) {
   }
   if (env.NODE_ENV === 'production' && env.PAYSTACK_SECRET_KEY === 'sk_test_local_simulated') {
     throw new Error('The simulated Paystack secret cannot be used in production');
+  }
+  if (env.MFA_ENCRYPTION_KEY?.trim()
+    && Buffer.byteLength(env.MFA_ENCRYPTION_KEY.trim(), 'utf8') < 32) {
+    throw new Error('MFA_ENCRYPTION_KEY must be at least 32 bytes');
   }
   const expirationMinutes = Number(env.PENDING_PAYMENT_EXPIRATION_MINUTES ?? 30);
   if (!Number.isInteger(expirationMinutes) || expirationMinutes <= 0) {

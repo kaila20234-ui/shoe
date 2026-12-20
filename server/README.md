@@ -2,7 +2,7 @@
 
 ## Run locally
 
-Use Node.js 20 and MongoDB. From `server/`, copy `.env.example` to `.env`, set `MONGODB_URI` and `JWT_SECRET`, then run:
+Use Node.js 20, MongoDB, and Redis. From `server/`, copy `.env.example` to `.env`, set `MONGODB_URI`, a randomly generated `JWT_SECRET` of at least 32 bytes, and a random `MFA_ENCRYPTION_KEY` of at least 32 bytes, then run:
 
 ```sh
 npm install
@@ -10,6 +10,10 @@ npm run dev
 ```
 
 The API listens on port 5000 by default. `GET /api/health` is available for a health check. `npm start` starts the production server.
+
+Rate limits use Redis and fail closed when Redis is unavailable. Set `REDIS_URL` for the deployment. If the API is behind a trusted reverse proxy, set `TRUST_PROXY` to the appropriate Express proxy-hop count or trusted proxy CIDR; leave it unset when clients connect directly. Access JWTs are short-lived and held in memory; session refresh tokens are rotated in HttpOnly cookies. Admin and owner accounts must enroll an authenticator app with TOTP at first sign-in.
+
+New passwords are checked against Have I Been Pwned using its five-character SHA-1 range API (the password and full hash are never sent). Set `MODEL_ASSET_HOSTS` to a comma-separated allowlist of CDN hostnames; HTTPS models hosted on `CLIENT_URL` are allowed automatically.
 
 ## Seed development data
 

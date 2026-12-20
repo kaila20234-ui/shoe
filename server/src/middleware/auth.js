@@ -13,6 +13,9 @@ export async function authenticate(req, _res, next) {
     }
     const user = await User.findById(payload.sub);
     if (!user) return next(new ApiError(401, 'UNAUTHENTICATED', 'User account no longer exists'));
+    if (payload.ver !== (user.tokenVersion ?? 0)) {
+      return next(new ApiError(401, 'UNAUTHENTICATED', 'Authentication token has been revoked'));
+    }
     if (!user.isActive) return next(new ApiError(403, 'FORBIDDEN', 'This account is blocked'));
     req.user = user.toJSON();
     return next();

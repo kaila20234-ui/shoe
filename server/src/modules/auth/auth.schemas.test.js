@@ -16,6 +16,12 @@ test('profile phone updates normalize provided numbers and allow clearing them',
   assert.equal(updateProfileSchema.parse({ phone: '' }).phone, '');
 });
 
+test('new customer passwords are capped at 128 characters', () => {
+  const base = { name: 'Customer', email: 'customer@example.com' };
+  assert.equal(registerSchema.safeParse({ ...base, password: 'p'.repeat(128) }).success, true);
+  assert.equal(registerSchema.safeParse({ ...base, password: 'p'.repeat(129) }).success, false);
+});
+
 test('email remains unique and existing accounts default to verified', () => {
   assert.equal(User.schema.path('email').options.unique, true);
   assert.equal(User.schema.path('phone').options.unique, undefined);

@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import bcrypt from 'bcryptjs';
 import { User } from '../../models/index.js';
 import ApiError from '../../utils/ApiError.js';
 import { logAudit } from '../../utils/audit.js';
 import { buildMeta, parsePagination } from '../../utils/paginate.js';
 import { ok } from '../../utils/respond.js';
+import { assertPasswordNotPwned, hashPassword } from '../auth/passwords.js';
 
 async function getCustomer(req) {
   const user = await User.findOne({ _id: req.user.id, role: 'customer' });
@@ -60,7 +60,8 @@ export async function listCustomers(req, res) {
 }
 
 export async function createAdmin(req, res) {
-  const passwordHash = await bcrypt.hash(req.body.password, 12);
+  await assertPasswordNotPwned(req.body.password);
+  const passwordHash = await hashPassword(req.body.password, 'admin');
   const admin = await User.create({
     name: req.body.name,
     email: req.body.email,

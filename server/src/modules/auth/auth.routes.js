@@ -28,13 +28,29 @@ const verificationEmailRateLimit = requestRateLimit({
   max: 3,
   message: 'Too many verification email requests; try again later',
 });
+const loginRateLimit = requestRateLimit({
+  max: 10,
+  message: 'Too many sign-in attempts; try again later',
+});
+const adminLoginRateLimit = requestRateLimit({
+  max: 8,
+  message: 'Too many staff sign-in attempts; try again later',
+});
+const passwordRecoveryRateLimit = requestRateLimit({
+  max: 5,
+  message: 'Too many password recovery attempts; try again later',
+});
 router.post('/register', registrationRateLimit, validate({ body: registerSchema }), asyncHandler(controller.register));
-router.post('/login', validate({ body: loginSchema }), asyncHandler(controller.login));
-router.post('/admin/login', validate({ body: loginSchema }), asyncHandler(controller.staffLogin));
+router.post('/login', loginRateLimit, validate({ body: loginSchema }), asyncHandler(controller.login));
+router.post('/admin/login', adminLoginRateLimit, validate({ body: loginSchema }), asyncHandler(controller.staffLogin));
+router.post('/refresh', asyncHandler(controller.refresh));
+router.post('/admin/refresh', asyncHandler(controller.staffRefresh));
+router.post('/logout', asyncHandler(controller.logout));
+router.post('/admin/logout', asyncHandler(controller.staffLogout));
 router.post('/verify-email', validate({ body: verifyEmailSchema }), asyncHandler(controller.verifyEmail));
 router.post('/resend-verification', verificationEmailRateLimit, validate({ body: resendVerificationSchema }), asyncHandler(controller.resendVerification));
-router.post('/forgot-password', validate({ body: forgotPasswordSchema }), asyncHandler(controller.forgotPassword));
-router.post('/reset-password', validate({ body: resetPasswordSchema }), asyncHandler(controller.resetPassword));
+router.post('/forgot-password', passwordRecoveryRateLimit, validate({ body: forgotPasswordSchema }), asyncHandler(controller.forgotPassword));
+router.post('/reset-password', passwordRecoveryRateLimit, validate({ body: resetPasswordSchema }), asyncHandler(controller.resetPassword));
 router.get('/me', authenticate, asyncHandler(controller.me));
 router.post('/me/avatar', authenticate, avatarUpload.single('image'), (req, _res, next) => {
   if (!req.file) return next(new ApiError(400, 'VALIDATION_ERROR', 'Image file is required'));

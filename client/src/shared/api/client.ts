@@ -5,7 +5,7 @@ import axios, {
   type InternalAxiosRequestConfig,
 } from 'axios';
 import type { ApiFailure, ApiSuccess, ErrorCode, PageMeta } from '../types';
-import { authTokenKeys, sessionForRequest, type AuthSession } from '../auth/session';
+import { getAccessToken, sessionForRequest, setAccessToken, type AuthSession } from '../auth/session';
 
 export interface ApiResult<T> {
   data: T;
@@ -26,7 +26,11 @@ export class ApiClientError extends Error {
   }
 }
 
-type ApiConfig<D = unknown> = AxiosRequestConfig<D> & { authSession?: AuthSession };
+type ApiConfig<D = unknown> = AxiosRequestConfig<D> & {
+  authSession?: AuthSession;
+  skipAuthRefresh?: boolean;
+  authRetried?: boolean;
+};
 
 interface ApiClient extends Omit<AxiosInstance, 'get' | 'post' | 'put' | 'patch' | 'delete'> {
   get<T = unknown>(url: string, config?: ApiConfig): Promise<ApiResult<T>>;
@@ -39,28 +43,63 @@ interface ApiClient extends Omit<AxiosInstance, 'get' | 'post' | 'put' | 'patch'
 
 const instance = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5000/api',
+  withCredentials: true,
 });
+const refreshRequests: Partial<Record<AuthSession, Promise<string>>> = {};
+
+function refreshAccessToken(session: AuthSession): Promise<string> {
+  const requestInFlight = refreshRequests[session];
+  if (requestInFlight) return requestInFlight;
+  const refreshPath = session === 'staff' ? '/auth/admin/refresh' : '/auth/refresh';
+  const refreshRequest = request<{ token: string }>({
+    method: 'POST',
+    url: refreshPath,
+    authSession: session,
+    skipAuthRefresh: true,
+  }).then(({ data }) => {
+    setAccessToken(session, data.token);
+    return data.token;
+  }).finally(() => {
+    delete refreshRequests[session];
+  });
+  refreshRequests[session] = refreshRequest;
+  return refreshRequest;
+}
 
 instance.interceptors.request.use((config) => {
   const authSession = (config as InternalAxiosRequestConfig & { authSession?: AuthSession }).authSession;
   const session = authSession ?? sessionForRequest(config.url, window.location.pathname);
-  const token = session ? window.localStorage.getItem(authTokenKeys[session]) : null;
+  const token = session ? getAccessToken(session) : null;
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
 
 instance.interceptors.response.use(
   (response) => response,
-  (error: unknown) => {
+  async (error: unknown) => {
     if (!axios.isAxiosError<ApiFailure>(error)) return Promise.reject(error);
     const status = error.response?.status ?? 0;
     const failure = error.response?.data;
-    const authSession = error.config
-      ? (error.config as InternalAxiosRequestConfig & { authSession?: AuthSession }).authSession
-      : undefined;
-    const session = authSession ?? sessionForRequest(error.config?.url, window.location.pathname);
-    if (status === 401 && session) {
-      window.localStorage.removeItem(authTokenKeys[session]);
+    const requestConfig = error.config as (InternalAxiosRequestConfig & {
+      authSession?: AuthSession;
+      skipAuthRefresh?: boolean;
+      authRetried?: boolean;
+    }) | undefined;
+    const session = requestConfig?.authSession
+      ?? sessionForRequest(requestConfig?.url, window.location.pathname);
+    if (status === 401 && session && requestConfig && !requestConfig.skipAuthRefresh
+      && !requestConfig.authRetried) {
+      requestConfig.authRetried = true;
+      try {
+        const token = await refreshAccessToken(session);
+        requestConfig.headers.Authorization = `Bearer ${token}`;
+        return await instance(requestConfig);
+      } catch (refreshError) {
+        if (!(refreshError instanceof ApiClientError) || refreshError.status !== 401) {
+          console.error('Unable to refresh the current session.', refreshError);
+        }
+        setAccessToken(session, null);
+      }
       const loginPath = session === 'staff' ? '/admin/login' : '/login';
       const activeSession = sessionForRequest('/auth/me', window.location.pathname);
       if (session === activeSession && window.location.pathname !== loginPath) {

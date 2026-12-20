@@ -5,10 +5,12 @@ import { uploadsDirectory } from './config/uploads.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { enforceMaintenanceMode } from './middleware/maintenance.js';
 import { requestRateLimit } from './middleware/rateLimit.js';
+import { config } from './config/env.js';
 import routes from './routes.js';
 import asyncHandler from './utils/asyncHandler.js';
 
 const app = express();
+app.set('trust proxy', config.trustProxy);
 const complaintRateLimit = requestRateLimit({
   max: 10,
   message: 'Too many complaint messages; try again later',
@@ -41,7 +43,6 @@ app.use((req, res, next) => {
   return next();
 });
 app.use(morgan('dev'));
-app.use('/api/auth', requestRateLimit());
 app.use('/api/complaints', (req, res, next) => {
   if (req.method !== 'POST') return next();
   return complaintRateLimit(req, res, next);
@@ -54,6 +55,9 @@ app.use('/uploads', express.static(uploadsDirectory, {
   index: false,
   immutable: true,
   maxAge: '1y',
+  setHeaders(res) {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+  },
 }));
 app.use('/api', routes);
 app.use(notFound);

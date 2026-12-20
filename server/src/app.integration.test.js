@@ -14,12 +14,18 @@ let server;
 let origin;
 let previousSecret;
 let previousJwtSecret;
+let previousSmtpHost;
+let previousMailFrom;
 
 before(async () => {
   previousSecret = process.env.PAYSTACK_SECRET_KEY;
   previousJwtSecret = process.env.JWT_SECRET;
+  previousSmtpHost = process.env.SMTP_HOST;
+  previousMailFrom = process.env.MAIL_FROM;
   process.env.PAYSTACK_SECRET_KEY = webhookSecret;
   process.env.JWT_SECRET = jwtSecret;
+  delete process.env.SMTP_HOST;
+  delete process.env.MAIL_FROM;
   server = app.listen(0, '127.0.0.1');
   await new Promise((resolve, reject) => {
     server.once('listening', resolve);
@@ -38,6 +44,10 @@ after(async () => {
   else process.env.PAYSTACK_SECRET_KEY = previousSecret;
   if (previousJwtSecret === undefined) delete process.env.JWT_SECRET;
   else process.env.JWT_SECRET = previousJwtSecret;
+  if (previousSmtpHost === undefined) delete process.env.SMTP_HOST;
+  else process.env.SMTP_HOST = previousSmtpHost;
+  if (previousMailFrom === undefined) delete process.env.MAIL_FROM;
+  else process.env.MAIL_FROM = previousMailFrom;
 });
 
 test('Express Paystack webhook marks a valid payment paid and handles repeated delivery idempotently', async (t) => {
@@ -174,8 +184,64 @@ function configureUser(t, role) {
 }
 
 function uploadToken(subject) {
-  return jwt.sign({ sub: subject }, jwtSecret, { algorithm: 'HS256' });
+  return jwt.sign({ sub: subject, ver: 0 }, jwtSecret, { algorithm: 'HS256' });
 }
+
+test('every admin and owner API route rejects requests without an authenticated session', async (t) => {
+  t.mock.method(MaintenanceSetting, 'findById', async () => ({ enabled: false }));
+  const protectedRoutes = [
+    ['GET', '/api/admin/dashboard/summary'],
+    ['GET', '/api/admin/settings'],
+    ['PATCH', '/api/admin/settings'],
+    ['GET', '/api/admin/settings/maintenance'],
+    ['PATCH', '/api/admin/settings/maintenance'],
+    ['GET', '/api/admin/products'],
+    ['POST', '/api/admin/products'],
+    ['PATCH', '/api/admin/products/product-id'],
+    ['DELETE', '/api/admin/products/product-id'],
+    ['PATCH', '/api/admin/products/product-id/stock'],
+    ['GET', '/api/admin/inventory/low-stock'],
+    ['POST', '/api/admin/uploads/image'],
+    ['POST', '/api/admin/uploads/model'],
+    ['GET', '/api/admin/orders'],
+    ['GET', '/api/admin/orders/order-id'],
+    ['PATCH', '/api/admin/orders/order-id/status'],
+    ['GET', '/api/admin/delivery-zones'],
+    ['POST', '/api/admin/delivery-zones'],
+    ['PATCH', '/api/admin/delivery-zones/zone-id'],
+    ['DELETE', '/api/admin/delivery-zones/zone-id'],
+    ['GET', '/api/admin/discounts'],
+    ['POST', '/api/admin/discounts'],
+    ['PATCH', '/api/admin/discounts/discount-id'],
+    ['DELETE', '/api/admin/discounts/discount-id'],
+    ['GET', '/api/admin/reviews'],
+    ['PATCH', '/api/admin/reviews/review-id'],
+    ['GET', '/api/admin/returns'],
+    ['PATCH', '/api/admin/returns/return-id'],
+    ['GET', '/api/admin/newsletter/subscribers'],
+    ['GET', '/api/admin/complaints'],
+    ['GET', '/api/admin/complaints/reference'],
+    ['PATCH', '/api/admin/complaints/reference/status'],
+    ['POST', '/api/admin/complaints/reference/messages'],
+    ['POST', '/api/admin/admins'],
+    ['GET', '/api/admin/customers'],
+    ['PATCH', '/api/admin/customers/customer-id/status'],
+    ['GET', '/api/owner/transactions/export'],
+    ['GET', '/api/owner/transactions/transaction-id'],
+    ['GET', '/api/owner/transactions'],
+    ['GET', '/api/owner/reports/summary'],
+    ['GET', '/api/owner/reports/top-products'],
+    ['GET', '/api/audit-logs'],
+  ];
+
+  for (const [method, path] of protectedRoutes) {
+    const response = await fetch(`${origin}${path}`, { method });
+    assert.ok(
+      response.status === 401 || response.status === 403,
+      `${method} ${path} returned ${response.status}`,
+    );
+  }
+});
 
 function uploadForm(fileName, contentType, content) {
   const form = new FormData();
@@ -229,6 +295,7 @@ test('admin can upload and retrieve a valid GLB model', async (t) => {
       assert.equal(storedResponse.headers.get(header), apiResponse.headers.get(header), header);
     }
     assert.equal(storedResponse.headers.get('content-type'), 'model/gltf-binary');
+    assert.equal(storedResponse.headers.get('x-content-type-options'), 'nosniff');
     assert.deepEqual(Buffer.from(await storedResponse.arrayBuffer()), content);
   } finally {
     await unlink(filePath);

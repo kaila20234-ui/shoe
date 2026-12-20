@@ -6,10 +6,11 @@ import { Button, Input } from '../../shared/ui';
 import './admin-login.css';
 
 export function AdminLoginPage() {
-  const { login, logout, user, isLoading } = useAuth('staff');
+  const { login, logout, user, isLoading, mfaRequired, mfaSetupUrl } = useAuth('staff');
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [mfaCode, setMfaCode] = useState('');
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -36,10 +37,12 @@ export function AdminLoginPage() {
     setError('');
     setIsSubmitting(true);
     try {
-      const signedInUser = await login(email, password);
-      navigate(signedInUser.role === 'owner' ? '/owner' : '/admin', { replace: true });
+      const signedInUser = await login(email, password, mfaCode);
+      if (signedInUser) {
+        navigate(signedInUser.role === 'owner' ? '/owner' : '/admin', { replace: true });
+      }
     } catch (loginError) {
-      setError(loginError instanceof ApiClientError && loginError.status === 403
+      setError(loginError instanceof ApiClientError && (loginError.status === 401 || loginError.status === 403)
         ? loginError.message
         : 'Email or password is incorrect.');
     } finally {
@@ -64,6 +67,27 @@ export function AdminLoginPage() {
             Password
             <Input required type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} />
           </label>
+          {(mfaRequired || mfaSetupUrl) && (
+            <>
+              {mfaSetupUrl && (
+                <p className="admin-login-description">
+                  Add this setup URI to an authenticator app, then enter its six-digit code.
+                  <code className="mt-2 block break-all">{mfaSetupUrl}</code>
+                </p>
+              )}
+              <label>
+                Authenticator code
+                <Input
+                  required
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{6}"
+                  value={mfaCode}
+                  onChange={(event) => setMfaCode(event.target.value)}
+                />
+              </label>
+            </>
+          )}
           {error && <p className="admin-login-error" role="alert">{error}</p>}
           <Button type="submit" disabled={isSubmitting}>{isSubmitting ? 'Signing in…' : 'Sign in to staff portal'}</Button>
         </form>

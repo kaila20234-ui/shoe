@@ -3,6 +3,7 @@ import { connectDatabase } from './config/db.js';
 import { loadEnv, validateEnvironment } from './config/env.js';
 import { startUnverifiedCustomerCleanupJob } from './jobs/cleanupUnverifiedCustomers.js';
 import { startPendingPaymentExpirationJob } from './jobs/expirePendingPayments.js';
+import { closeRedis } from './utils/redis.js';
 
 loadEnv();
 validateEnvironment();
@@ -24,6 +25,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
     server.close(async () => {
       const { default: mongoose } = await import('mongoose');
       await mongoose.disconnect();
+      await closeRedis();
       process.exit(0);
     });
   });

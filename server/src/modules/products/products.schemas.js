@@ -10,7 +10,7 @@ const variantSchema = z.object({
 
 const modelUrlSchema = z.string().refine(
   isValidProductModelUrl,
-  'modelUrl must be an HTTPS .glb or .gltf URL, or an uploaded GLB model path',
+  'modelUrl must use a trusted HTTPS asset host and end in .glb or .gltf, or be an uploaded GLB model path',
 ).nullable().optional();
 
 const productFieldsSchema = z.object({

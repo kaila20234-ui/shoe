@@ -1,25 +1,162 @@
 import { randomBytes, createHash } from 'node:crypto';
-import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { User } from '../../models/index.js';
 import ApiError from '../../utils/ApiError.js';
 import { ok } from '../../utils/respond.js';
 import { logAudit } from '../../utils/audit.js';
-import { sendMail } from '../../utils/mailer.js';
+import {
+  createMfaSetupUrl,
+  decryptMfaSecret,
+  encryptMfaSecret,
+  generateMfaSecret,
+  verifyMfaCode,
+} from './mfa.js';
 import * as authService from './auth.service.js';
+import {
+  assertPasswordLength,
+  assertPasswordNotPwned,
+  hashPassword,
+  needsPasswordRehash,
+  verifyPassword,
+} from './passwords.js';
+
+const refreshCookiePath = '/api/auth';
+const loginFailureThreshold = 5;
+const accountLockDurationMs = 15 * 60 * 1000;
+const mfaEnrollmentDurationMs = 10 * 60 * 1000;
 
 function publicUser(user) {
   return user.toJSON();
 }
 
-function issueToken(user) {
+function createAccessToken(user, lifetime) {
   if (!process.env.JWT_SECRET) throw new ApiError(500, 'INTERNAL', 'JWT_SECRET is not configured');
-  const token = jwt.sign(
-    { sub: String(user.id), role: user.role },
+  return jwt.sign(
+    { sub: String(user.id), role: user.role, ver: user.tokenVersion ?? 0 },
     process.env.JWT_SECRET,
-    { expiresIn: process.env.JWT_EXPIRES_IN || '7d' },
+    { expiresIn: lifetime, algorithm: 'HS256' },
   );
-  return { token, user: publicUser(user) };
+}
+
+function refreshCookieName(session) {
+  return session === 'staff' ? 'shoestore_staff_refresh' : 'shoestore_customer_refresh';
+}
+
+function refreshFields(session) {
+  return session === 'staff'
+    ? { hash: 'staffRefreshTokenHash', expires: 'staffRefreshTokenExpiresAt' }
+    : { hash: 'customerRefreshTokenHash', expires: 'customerRefreshTokenExpiresAt' };
+}
+
+function setRefreshCookie(res, session, value, maxAge) {
+  res.cookie(refreshCookieName(session), value, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: refreshCookiePath,
+    maxAge,
+  });
+}
+
+function clearRefreshCookie(res, session) {
+  res.clearCookie(refreshCookieName(session), {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: refreshCookiePath,
+  });
+}
+
+function cookieValue(req, name) {
+  const entry = (req.get('cookie') || '').split(';').map((part) => part.trim())
+    .find((part) => part.startsWith(`${name}=`));
+  return entry ? entry.slice(name.length + 1) : '';
+}
+
+async function establishSession(user, res, session = user.role === 'customer' ? 'customer' : 'staff') {
+  const fields = refreshFields(session);
+  const lifetimeMs = session === 'staff' ? 8 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000;
+  const refreshToken = randomBytes(32).toString('base64url');
+  user[fields.hash] = createHash('sha256').update(refreshToken).digest('hex');
+  user[fields.expires] = new Date(Date.now() + lifetimeMs);
+  user.loginFailureCount = 0;
+  user.loginLockedUntil = undefined;
+  await user.save();
+  setRefreshCookie(res, session, refreshToken, lifetimeMs);
+  return {
+    token: createAccessToken(user, session === 'staff' ? '5m' : '15m'),
+    user: publicUser(user),
+  };
+}
+
+function tooManyLoginAttempts() {
+  return new ApiError(429, 'CONFLICT', 'Too many sign-in attempts; try again later');
+}
+
+async function recordLoginFailure(user) {
+  if (!user) return false;
+  const now = new Date();
+  const nextCount = {
+    $add: [
+      {
+        $cond: [
+          {
+            $and: [
+              { $ne: [{ $ifNull: ['$loginLockedUntil', null] }, null] },
+              { $lte: ['$loginLockedUntil', now] },
+            ],
+          },
+          0,
+          { $ifNull: ['$loginFailureCount', 0] },
+        ],
+      },
+      1,
+    ],
+  };
+  const updatedUser = await User.findByIdAndUpdate(user._id, [{
+    $set: {
+      loginFailureCount: nextCount,
+      loginLockedUntil: {
+        $cond: [
+          { $gte: [nextCount, loginFailureThreshold] },
+          new Date(now.getTime() + accountLockDurationMs),
+          '$$REMOVE',
+        ],
+      },
+    },
+  }], { new: true });
+  if (!updatedUser) return false;
+  user.loginFailureCount = updatedUser.loginFailureCount;
+  user.loginLockedUntil = updatedUser.loginLockedUntil;
+  return Boolean(user.loginLockedUntil && user.loginLockedUntil.getTime() > now.getTime());
+}
+
+async function findUserForLogin({ email, password }) {
+  const user = await User.findOne({ email }).select('+passwordHash');
+  if (user?.loginLockedUntil && user.loginLockedUntil.getTime() > Date.now()) {
+    await verifyPassword(password, null);
+    throw new ApiError(401, 'UNAUTHENTICATED', 'Email or password is incorrect');
+  }
+  const passwordMatches = await verifyPassword(password, user?.passwordHash);
+  if (!user || !passwordMatches) {
+    await recordLoginFailure(user);
+    throw new ApiError(401, 'UNAUTHENTICATED', 'Email or password is incorrect');
+  }
+  if (!user.isActive) throw new ApiError(403, 'FORBIDDEN', 'This account is blocked');
+  if (user.emailVerified === false) {
+    throw new ApiError(403, 'FORBIDDEN', 'Verify your email before signing in');
+  }
+  return user;
+}
+
+async function upgradeLegacyPasswordHash(user, password) {
+  const minimumLength = user.role === 'admin' || user.role === 'owner' ? 12 : 8;
+  if (needsPasswordRehash(user.passwordHash)
+    && password.length >= minimumLength
+    && password.length <= 128) {
+    user.passwordHash = await hashPassword(password, user.role);
+    await user.save();
+  }
 }
 
 export async function register(req, res) {
@@ -40,48 +177,116 @@ export async function resendVerification(req, res) {
   return ok(res, {}, { message: 'If that email has an unverified account, a verification link has been sent.' });
 }
 
-async function authenticateCredentials(req) {
-  const user = await User.findOne({ email: req.body.email });
-  if (!user || !await bcrypt.compare(req.body.password, user.passwordHash)) {
-    throw new ApiError(401, 'UNAUTHENTICATED', 'Email or password is incorrect');
-  }
-  if (!user.isActive) throw new ApiError(403, 'FORBIDDEN', 'This account is blocked');
-  if (user.emailVerified === false) {
-    throw new ApiError(403, 'FORBIDDEN', 'Verify your email before signing in');
-  }
-  return user;
-}
-
 export async function login(req, res) {
-  const user = await authenticateCredentials(req);
+  const user = await findUserForLogin(req.body);
   if (user.role !== 'customer') {
     throw new ApiError(403, 'FORBIDDEN', 'This account must use the staff sign-in');
   }
-  return ok(res, issueToken(user));
+  await upgradeLegacyPasswordHash(user, req.body.password);
+  return ok(res, await establishSession(user, res, 'customer'));
 }
 
 export async function staffLogin(req, res) {
-  const user = await authenticateCredentials(req);
+  const user = await findUserForLogin(req.body);
   if (user.role !== 'admin' && user.role !== 'owner') {
     throw new ApiError(403, 'FORBIDDEN', 'This account does not have staff access');
   }
-  return ok(res, issueToken(user));
+  await upgradeLegacyPasswordHash(user, req.body.password);
+  if (user.staffMfaEnabled) {
+    if (!req.body.mfaCode) return ok(res, { mfaRequired: true });
+    const secret = decryptMfaSecret(user.staffMfaSecretEncrypted);
+    if (!verifyMfaCode(secret, req.body.mfaCode)) {
+      if (await recordLoginFailure(user)) throw tooManyLoginAttempts();
+      throw new ApiError(401, 'UNAUTHENTICATED', 'Authenticator code is incorrect');
+    }
+  } else {
+    if (!user.staffMfaPendingSecretEncrypted
+      || !user.staffMfaPendingExpiresAt
+      || user.staffMfaPendingExpiresAt.getTime() <= Date.now()) {
+      const secret = generateMfaSecret();
+      user.staffMfaPendingSecretEncrypted = encryptMfaSecret(secret);
+      user.staffMfaPendingExpiresAt = new Date(Date.now() + mfaEnrollmentDurationMs);
+      await user.save();
+      return ok(res, {
+        mfaSetupRequired: true,
+        otpauthUrl: createMfaSetupUrl(user.email, secret),
+      });
+    }
+    if (!req.body.mfaCode) {
+      return ok(res, {
+        mfaSetupRequired: true,
+        otpauthUrl: createMfaSetupUrl(user.email, decryptMfaSecret(user.staffMfaPendingSecretEncrypted)),
+      });
+    }
+    if (!verifyMfaCode(decryptMfaSecret(user.staffMfaPendingSecretEncrypted), req.body.mfaCode)) {
+      if (await recordLoginFailure(user)) throw tooManyLoginAttempts();
+      throw new ApiError(401, 'UNAUTHENTICATED', 'Authenticator code is incorrect');
+    }
+    user.staffMfaSecretEncrypted = user.staffMfaPendingSecretEncrypted;
+    user.staffMfaPendingSecretEncrypted = undefined;
+    user.staffMfaPendingExpiresAt = undefined;
+    user.staffMfaEnabled = true;
+  }
+  return ok(res, await establishSession(user, res, 'staff'));
+}
+
+async function refreshSession(req, res, session) {
+  const fields = refreshFields(session);
+  const token = cookieValue(req, refreshCookieName(session));
+  if (!token) throw new ApiError(401, 'UNAUTHENTICATED', 'Refresh session is required');
+  const user = await User.findOne({
+    [fields.hash]: createHash('sha256').update(token).digest('hex'),
+    [fields.expires]: { $gt: new Date() },
+    role: session === 'staff' ? { $in: ['admin', 'owner'] } : 'customer',
+  });
+  if (!user || !user.isActive) {
+    clearRefreshCookie(res, session);
+    throw new ApiError(401, 'UNAUTHENTICATED', 'Refresh session is invalid or expired');
+  }
+  return ok(res, await establishSession(user, res, session));
+}
+
+export async function refresh(req, res) {
+  return refreshSession(req, res, 'customer');
+}
+
+export async function staffRefresh(req, res) {
+  return refreshSession(req, res, 'staff');
+}
+
+async function revokeSession(req, res, session) {
+  const fields = refreshFields(session);
+  const token = cookieValue(req, refreshCookieName(session));
+  if (token) {
+    const user = await User.findOne({
+      [fields.hash]: createHash('sha256').update(token).digest('hex'),
+    });
+    if (user) {
+      user.tokenVersion = (user.tokenVersion ?? 0) + 1;
+      user.customerRefreshTokenHash = undefined;
+      user.customerRefreshTokenExpiresAt = undefined;
+      user.staffRefreshTokenHash = undefined;
+      user.staffRefreshTokenExpiresAt = undefined;
+      await user.save();
+    }
+  }
+  clearRefreshCookie(res, session);
+  return ok(res, {});
+}
+
+export async function logout(req, res) {
+  return revokeSession(req, res, 'customer');
+}
+
+export async function staffLogout(req, res) {
+  return revokeSession(req, res, 'staff');
 }
 
 export async function forgotPassword(req, res) {
-  const user = await User.findOne({ email: req.body.email });
-  if (user) {
-    const token = randomBytes(32).toString('hex');
-    user.resetPasswordTokenHash = createHash('sha256').update(token).digest('hex');
-    user.resetPasswordExpiresAt = new Date(Date.now() + 60 * 60 * 1000);
-    await user.save();
-    const resetUrl = `${process.env.CLIENT_URL || 'http://localhost:5173'}/reset-password?token=${encodeURIComponent(token)}`;
-    await sendMail({
-      to: user.email,
-      subject: 'Reset your Shoe Store password',
-      html: `<p>Use this link to reset your password: <a href="${resetUrl}">${resetUrl}</a></p>`,
-    });
-  }
+  setImmediate(() => {
+    authService.forgotPassword(req.body.email)
+      .catch((error) => console.error('Password recovery could not be completed:', error));
+  });
   return ok(res, {});
 }
 
@@ -92,7 +297,14 @@ export async function resetPassword(req, res) {
     resetPasswordExpiresAt: { $gt: new Date() },
   });
   if (!user) throw new ApiError(400, 'VALIDATION_ERROR', 'Password reset token is invalid or expired');
-  user.passwordHash = await bcrypt.hash(req.body.password, 12);
+  assertPasswordLength(req.body.password, user.role);
+  await assertPasswordNotPwned(req.body.password);
+  user.passwordHash = await hashPassword(req.body.password, user.role);
+  user.tokenVersion = (user.tokenVersion ?? 0) + 1;
+  user.customerRefreshTokenHash = undefined;
+  user.customerRefreshTokenExpiresAt = undefined;
+  user.staffRefreshTokenHash = undefined;
+  user.staffRefreshTokenExpiresAt = undefined;
   user.resetPasswordTokenHash = undefined;
   user.resetPasswordExpiresAt = undefined;
   await user.save();
@@ -125,10 +337,17 @@ export async function uploadAvatar(req, res) {
 
 export async function changePassword(req, res) {
   const user = await User.findById(req.user.id);
-  if (!user || !await bcrypt.compare(req.body.currentPassword, user.passwordHash)) {
+  if (!user || !await verifyPassword(req.body.currentPassword, user.passwordHash)) {
     throw new ApiError(400, 'VALIDATION_ERROR', 'Current password is incorrect');
   }
-  user.passwordHash = await bcrypt.hash(req.body.newPassword, 12);
+  assertPasswordLength(req.body.newPassword, user.role);
+  await assertPasswordNotPwned(req.body.newPassword);
+  user.passwordHash = await hashPassword(req.body.newPassword, user.role);
+  user.tokenVersion = (user.tokenVersion ?? 0) + 1;
+  user.customerRefreshTokenHash = undefined;
+  user.customerRefreshTokenExpiresAt = undefined;
+  user.staffRefreshTokenHash = undefined;
+  user.staffRefreshTokenExpiresAt = undefined;
   await user.save();
   return ok(res, {});
 }

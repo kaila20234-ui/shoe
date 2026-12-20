@@ -9,6 +9,17 @@ function documentTransform(_document, value) {
   delete value.passwordHash;
   delete value.resetPasswordTokenHash;
   delete value.resetPasswordExpiresAt;
+  delete value.tokenVersion;
+  delete value.customerRefreshTokenHash;
+  delete value.customerRefreshTokenExpiresAt;
+  delete value.staffRefreshTokenHash;
+  delete value.staffRefreshTokenExpiresAt;
+  delete value.loginFailureCount;
+  delete value.loginLockedUntil;
+  delete value.staffMfaSecretEncrypted;
+  delete value.staffMfaPendingSecretEncrypted;
+  delete value.staffMfaPendingExpiresAt;
+  delete value.staffMfaEnabled;
   delete value.emailVerificationTokenHash;
   delete value.emailVerificationExpiresAt;
   delete value.emailVerificationLastSentAt;
@@ -53,11 +64,24 @@ const userSchema = new mongoose.Schema({
   wishlist: { type: [String], default: [] },
   resetPasswordTokenHash: String,
   resetPasswordExpiresAt: Date,
+  tokenVersion: { type: Number, default: 0 },
+  customerRefreshTokenHash: String,
+  customerRefreshTokenExpiresAt: Date,
+  staffRefreshTokenHash: String,
+  staffRefreshTokenExpiresAt: Date,
+  loginFailureCount: { type: Number, default: 0 },
+  loginLockedUntil: Date,
+  staffMfaSecretEncrypted: String,
+  staffMfaPendingSecretEncrypted: String,
+  staffMfaPendingExpiresAt: Date,
+  staffMfaEnabled: { type: Boolean, default: false },
 }, documentOptions);
 userSchema.index(
   { emailVerificationExpiresAt: 1 },
   { partialFilterExpression: { role: 'customer', emailVerified: false } },
 );
+userSchema.index({ customerRefreshTokenHash: 1 }, { sparse: true });
+userSchema.index({ staffRefreshTokenHash: 1 }, { sparse: true });
 
 const variantSchema = new mongoose.Schema({
   sku: { type: String, required: true, trim: true },
@@ -81,7 +105,7 @@ const productSchema = new mongoose.Schema({
     trim: true,
     validate: {
       validator: (value) => value == null || isValidProductModelUrl(value),
-      message: 'modelUrl must be an HTTPS .glb or .gltf URL, or an uploaded GLB model path',
+      message: 'modelUrl must use a trusted HTTPS asset host and end in .glb or .gltf, or be an uploaded GLB model path',
     },
   },
   variants: { type: [variantSchema], required: true, validate: (items) => items.length > 0 },

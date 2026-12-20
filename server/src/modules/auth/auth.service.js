@@ -1,23 +1,18 @@
 import { createHash, randomBytes } from 'node:crypto';
-import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
 import { StoreSettings, User } from '../../models/index.js';
 import { config } from '../../config/env.js';
 import ApiError from '../../utils/ApiError.js';
 import { sendMail } from '../../utils/mailer.js';
 import { registerSchema } from './auth.schemas.js';
+import {
+  assertPasswordLength,
+  assertPasswordNotPwned,
+  hashPassword,
+  verifyPassword,
+} from './passwords.js';
 
 const emailVerificationLifetimeMs = 24 * 60 * 60 * 1000;
 const emailVerificationResendCooldownMs = 60 * 1000;
-
-function createAuthPayload(user) {
-  const token = jwt.sign(
-    { role: user.role },
-    config.jwtSecret,
-    { subject: String(user._id), expiresIn: config.jwtExpiresIn },
-  );
-  return { token, user };
-}
 
 function emailVerificationMessage(email, token) {
   const verificationUrl = `${config.clientUrl.replace(/\/$/, '')}/verify-email?token=${encodeURIComponent(token)}`;
@@ -35,12 +30,13 @@ export async function register(input) {
   if (storeSettings?.customerRegistrationEnabled === false) {
     throw new ApiError(403, 'FORBIDDEN', 'Customer registration is currently unavailable');
   }
+  await assertPasswordNotPwned(password);
   if (await User.exists({ email })) {
     await resendVerification(email);
     return { email };
   }
 
-  const passwordHash = await bcrypt.hash(password, 12);
+  const passwordHash = await hashPassword(password);
   const token = randomBytes(32).toString('hex');
   const now = new Date();
   let user;
@@ -97,20 +93,11 @@ export async function resendVerification(email) {
       emailVerificationLastSentAt: now,
     },
   }, { new: true });
-  if (!user) return;
+  if (!user) {
+    console.info('Verification email skipped: no eligible unverified customer or resend cooldown is active');
+    return;
+  }
   await emailVerificationMessage(user.email, token);
-}
-
-export async function login({ email, password }) {
-  const user = await User.findOne({ email }).select('+passwordHash');
-  if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
-    throw new ApiError(401, 'UNAUTHENTICATED', 'Email or password is incorrect');
-  }
-  if (!user.isActive) throw new ApiError(403, 'FORBIDDEN', 'This account is blocked');
-  if (user.emailVerified === false) {
-    throw new ApiError(403, 'FORBIDDEN', 'Verify your email before signing in');
-  }
-  return createAuthPayload(user);
 }
 
 export async function forgotPassword(email) {
@@ -138,7 +125,14 @@ export async function resetPassword({ token, password }) {
   }).select('+resetPasswordTokenHash +resetPasswordExpiresAt');
   if (!user) throw new ApiError(400, 'VALIDATION_ERROR', 'Reset token is invalid or expired');
 
-  user.passwordHash = await bcrypt.hash(password, 12);
+  assertPasswordLength(password, user.role);
+  await assertPasswordNotPwned(password);
+  user.passwordHash = await hashPassword(password, user.role);
+  user.tokenVersion = (user.tokenVersion ?? 0) + 1;
+  user.customerRefreshTokenHash = undefined;
+  user.customerRefreshTokenExpiresAt = undefined;
+  user.staffRefreshTokenHash = undefined;
+  user.staffRefreshTokenExpiresAt = undefined;
   user.resetPasswordTokenHash = undefined;
   user.resetPasswordExpiresAt = undefined;
   await user.save();
@@ -146,11 +140,18 @@ export async function resetPassword({ token, password }) {
 
 export async function changePassword(userId, { currentPassword, newPassword }) {
   const user = await User.findById(userId).select('+passwordHash');
-  if (!user || !(await bcrypt.compare(currentPassword, user.passwordHash))) {
+  if (!user || !(await verifyPassword(currentPassword, user.passwordHash))) {
     throw new ApiError(400, 'VALIDATION_ERROR', 'Current password is incorrect', {
       currentPassword: 'Current password is incorrect',
     });
   }
-  user.passwordHash = await bcrypt.hash(newPassword, 12);
+  assertPasswordLength(newPassword, user.role);
+  await assertPasswordNotPwned(newPassword);
+  user.passwordHash = await hashPassword(newPassword, user.role);
+  user.tokenVersion = (user.tokenVersion ?? 0) + 1;
+  user.customerRefreshTokenHash = undefined;
+  user.customerRefreshTokenExpiresAt = undefined;
+  user.staffRefreshTokenHash = undefined;
+  user.staffRefreshTokenExpiresAt = undefined;
   await user.save();
 }

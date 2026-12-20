@@ -9,63 +9,76 @@ import {
 } from 'react';
 import { api, ApiClientError } from '../api/client';
 import type { AuthPayload, User } from '../types';
-import { authTokenKeys, roleBelongsToSession, type AuthSession } from './session';
+import {
+  getAccessToken,
+  roleBelongsToSession,
+  setAccessToken,
+  subscribeAccessToken,
+  type AuthSession,
+} from './session';
 
-const LEGACY_TOKEN_KEY = 'shoestore_token';
+interface LoginResponse {
+  token?: string;
+  user?: User;
+  mfaRequired?: boolean;
+  mfaSetupRequired?: boolean;
+  otpauthUrl?: string;
+}
 
 interface AuthContextValue {
   user: User | null;
   token: string | null;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<User>;
+  login: (email: string, password: string, mfaCode?: string) => Promise<User | null>;
   register: (input: { name: string; email: string; password: string; phone?: string }) => Promise<{ email: string }>;
   logout: () => void;
   refreshUser: () => Promise<User | null>;
+  mfaRequired: boolean;
+  mfaSetupUrl: string | null;
 }
 
 const CustomerAuthContext = createContext<AuthContextValue | null>(null);
 const StaffAuthContext = createContext<AuthContextValue | null>(null);
 
 function useSessionAuth(session: AuthSession): AuthContextValue {
-  const tokenKey = authTokenKeys[session];
   const [user, setUser] = useState<User | null>(null);
-  const [token, setToken] = useState<string | null>(() => window.localStorage.getItem(tokenKey));
-  const [isLoading, setIsLoading] = useState(Boolean(token));
+  const [token, setToken] = useState<string | null>(() => getAccessToken(session));
+  const [isLoading, setIsLoading] = useState(true);
+  const [mfaRequired, setMfaRequired] = useState(false);
+  const [mfaSetupUrl, setMfaSetupUrl] = useState<string | null>(null);
 
   const refreshUser = useCallback(async () => {
-    if (!window.localStorage.getItem(tokenKey)) {
+    if (!getAccessToken(session)) {
       setUser(null);
       setToken(null);
       return null;
     }
     const response = await api.get<User>('/auth/me', { authSession: session });
     if (!roleBelongsToSession(response.data.role, session)) {
-      window.localStorage.removeItem(tokenKey);
+      setAccessToken(session, null);
       setUser(null);
       setToken(null);
       return null;
     }
     setUser(response.data);
-    setToken(window.localStorage.getItem(tokenKey));
+    setToken(getAccessToken(session));
     return response.data;
-  }, [session, tokenKey]);
+  }, [session]);
 
   useEffect(() => {
     let active = true;
-    if (!token) {
-      setIsLoading(false);
-      return () => { active = false; };
-    }
-    api.get<User>('/auth/me', { authSession: session })
+    const refreshPath = session === 'staff' ? '/auth/admin/refresh' : '/auth/refresh';
+    api.post<AuthPayload>(refreshPath, {}, { authSession: session, skipAuthRefresh: true })
       .then(({ data }) => {
         if (!active) return;
-        if (!roleBelongsToSession(data.role, session)) {
-          window.localStorage.removeItem(tokenKey);
+        if (!roleBelongsToSession(data.user.role, session)) {
+          setAccessToken(session, null);
           setUser(null);
           setToken(null);
           return;
         }
-        setUser(data);
+        setAccessToken(session, data.token);
+        setUser(data.user);
       })
       .catch((error: unknown) => {
         if (active) setUser(null);
@@ -75,33 +88,34 @@ function useSessionAuth(session: AuthSession): AuthContextValue {
       })
       .finally(() => { if (active) setIsLoading(false); });
     return () => { active = false; };
-  }, [session, token, tokenKey]);
+  }, [session]);
 
   useEffect(() => {
-    function syncSession(event: StorageEvent) {
-      if (event.key !== tokenKey && event.key !== null) return;
-      const nextToken = window.localStorage.getItem(tokenKey);
-      setUser(null);
-      setToken(nextToken);
-      setIsLoading(Boolean(nextToken));
-    }
-
-    window.addEventListener('storage', syncSession);
-    return () => window.removeEventListener('storage', syncSession);
-  }, [tokenKey]);
+    return subscribeAccessToken(session, setToken);
+  }, [session]);
 
   const applyAuth = useCallback((payload: AuthPayload) => {
-    window.localStorage.setItem(tokenKey, payload.token);
-    setToken(payload.token);
+    setAccessToken(session, payload.token);
     setUser(payload.user);
     setIsLoading(false);
     return payload.user;
-  }, [tokenKey]);
+  }, [session]);
 
-  const login = useCallback(async (email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string, mfaCode?: string) => {
     const loginPath = session === 'staff' ? '/auth/admin/login' : '/auth/login';
-    const { data } = await api.post<AuthPayload>(loginPath, { email, password });
-    if (!roleBelongsToSession(data.user.role, session)) {
+    const { data } = await api.post<LoginResponse>(loginPath, {
+      email,
+      password,
+      ...(mfaCode ? { mfaCode } : {}),
+    });
+    const accessToken = data.token;
+    const loggedInUser = data.user;
+    if (!accessToken || !loggedInUser) {
+      setMfaRequired(Boolean(data.mfaRequired || data.mfaSetupRequired));
+      setMfaSetupUrl(data.mfaSetupRequired ? data.otpauthUrl ?? null : null);
+      return null;
+    }
+    if (!roleBelongsToSession(loggedInUser.role, session)) {
       throw new ApiClientError(
         'FORBIDDEN',
         session === 'customer'
@@ -110,7 +124,9 @@ function useSessionAuth(session: AuthSession): AuthContextValue {
         403,
       );
     }
-    return applyAuth(data);
+    setMfaRequired(false);
+    setMfaSetupUrl(null);
+    return applyAuth({ token: accessToken, user: loggedInUser });
   }, [applyAuth, session]);
 
   const register = useCallback(async (input: { name: string; email: string; password: string; phone?: string }) => {
@@ -119,14 +135,18 @@ function useSessionAuth(session: AuthSession): AuthContextValue {
   }, []);
 
   const logout = useCallback(() => {
-    window.localStorage.removeItem(tokenKey);
-    setToken(null);
+    const logoutPath = session === 'staff' ? '/auth/admin/logout' : '/auth/logout';
+    setAccessToken(session, null);
     setUser(null);
-  }, [tokenKey]);
+    setMfaRequired(false);
+    setMfaSetupUrl(null);
+    void api.post(logoutPath, {}, { authSession: session, skipAuthRefresh: true })
+      .catch((error: unknown) => console.error('Unable to revoke the current session.', error));
+  }, [session]);
 
   const value = useMemo(
-    () => ({ user, token, isLoading, login, register, logout, refreshUser }),
-    [user, token, isLoading, login, register, logout, refreshUser],
+    () => ({ user, token, isLoading, login, register, logout, refreshUser, mfaRequired, mfaSetupUrl }),
+    [user, token, isLoading, login, register, logout, refreshUser, mfaRequired, mfaSetupUrl],
   );
 
   return value;
@@ -137,7 +157,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const staffAuth = useSessionAuth('staff');
 
   useEffect(() => {
-    window.localStorage.removeItem(LEGACY_TOKEN_KEY);
+    for (const key of ['shoestore_token', 'shoestore_customer_token', 'shoestore_staff_token']) {
+      window.localStorage.removeItem(key);
+    }
   }, []);
 
   return (
