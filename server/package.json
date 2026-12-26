@@ -11,15 +11,16 @@
     "lint": "eslint ."
   },
   "engines": {
-    "node": "20.x"
+    "node": ">=20.19.0"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
+    "cloudinary": "^2.12.1",
     "express": "^4.21.2",
     "helmet": "^8.0.0",
     "ioredis": "^6.2.0",
     "jsonwebtoken": "^9.0.2",
-    "mongoose": "^8.9.5",
+    "mongoose": "^9.13.6",
     "morgan": "^1.10.0",
     "multer": "^2.0.2",
     "nodemailer": "^10.4.0",

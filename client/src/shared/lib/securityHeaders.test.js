@@ -16,8 +16,15 @@ test('Vercel headers enforce the production client security policy', async () =>
   assert.match(csp, /frame-ancestors 'none'/);
   assert.match(csp, /style-src 'self'/);
   assert.match(csp, /worker-src 'self' blob:/);
-  assert.match(csp, /https:\/\/YOUR-API-DOMAIN/);
+  assert.match(csp, /connect-src 'self'/);
+  assert.match(csp, /https:\/\/api\.cloudinary\.com/);
+  assert.match(csp, /https:\/\/res\.cloudinary\.com/);
   assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval|\*/);
+  assert.equal(
+    vercel.rewrites[0].destination,
+    'https://YOUR-API-DOMAIN/api/:path*',
+    'API requests should be proxied through the storefront origin',
+  );
   assert.equal(getHeader('X-Content-Type-Options'), 'nosniff');
   assert.equal(getHeader('Referrer-Policy'), 'no-referrer');
   assert.match(getHeader('Strict-Transport-Security'), /includeSubDomains; preload/);

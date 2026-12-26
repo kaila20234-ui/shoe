@@ -32,6 +32,10 @@ test('production requires explicit proxy trust, TLS MongoDB, Redis, HTTPS, and l
     MAIL_FROM: 'Shoe Store <no-reply@example.com>',
     MFA_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
     TRUST_PROXY: '1',
+    CLOUDINARY_CLOUD_NAME: 'test-cloud',
+    CLOUDINARY_API_KEY: 'test-key',
+    CLOUDINARY_API_SECRET: 'test-secret',
+    CRON_SECRET: randomBytes(32).toString('hex'),
   };
   assert.doesNotThrow(() => validateEnvironment(productionEnvironment));
 
@@ -43,6 +47,8 @@ test('production requires explicit proxy trust, TLS MongoDB, Redis, HTTPS, and l
     [{ CLIENT_URL: 'http://store.example' }, /CLIENT_URL must use HTTPS/],
     [{ PAYSTACK_SECRET_KEY: 'sk_test_not-live' }, /PAYSTACK_SECRET_KEY must use a live/],
     [{ TRUST_PROXY: '' }, /TRUST_PROXY/],
+    [{ CLOUDINARY_API_SECRET: '' }, /CLOUDINARY_API_SECRET/],
+    [{ CRON_SECRET: '' }, /CRON_SECRET/],
   ];
   for (const [overrides, message] of invalidCases) {
     assert.throws(() => validateEnvironment({ ...productionEnvironment, ...overrides }), message);

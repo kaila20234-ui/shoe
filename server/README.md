@@ -2,7 +2,7 @@
 
 ## Run locally
 
-Use Node.js 20, MongoDB, and Redis. From `server/`, copy `.env.example` to `.env`, set `MONGODB_URI`, a randomly generated `JWT_SECRET` of at least 32 bytes, and a random `MFA_ENCRYPTION_KEY` of at least 32 bytes, then run:
+Use Node.js 20.19+, MongoDB, and Redis. From `server/`, copy `.env.example` to `.env`, set `MONGODB_URI`, a randomly generated `JWT_SECRET` of at least 32 bytes, and a random `MFA_ENCRYPTION_KEY` of at least 32 bytes, then run:
 
 ```sh
 npm install
@@ -17,7 +17,13 @@ An owner can clear a staff account lockout with `POST /api/owner/staff/:id/clear
 
 There is no automated MFA reset endpoint. Lockout recovery does not reset MFA; establish an audited operator recovery procedure before production deployment.
 
-New passwords are checked against Have I Been Pwned using its five-character SHA-1 range API (the password and full hash are never sent). Set `MODEL_URL_ALLOWED_HOSTS` to a comma-separated allowlist of CDN hostnames. Leave it empty to allow uploaded `/uploads/models/<uuid>.glb` files only.
+New passwords are checked against Have I Been Pwned using its five-character SHA-1 range API (the password and full hash are never sent). Set `MODEL_URL_ALLOWED_HOSTS` to a comma-separated allowlist of CDN hostnames. In local development, leave it empty to allow uploaded `/uploads/models/<uuid>.glb` files only; production Cloudinary model URLs require `res.cloudinary.com`.
+
+## Vercel deployment
+
+Create a Vercel project with `server/` as its Root Directory. The API runs through `api/[...path].js`; scheduled jobs use Vercel Cron. Configure the production variables from `.env.example`, including MongoDB, Redis, SMTP, live Paystack keys, `CRON_SECRET`, and Cloudinary credentials. `TRUST_PROXY=1` is required for Vercel's proxy. Create a second Vercel project from the same repository with `client/` as its Root Directory, set `VITE_API_URL=/api`, and allow `res.cloudinary.com` in `VITE_MODEL_URL_ALLOWED_HOSTS`. After deploying the API, set its exact origin in the `/api/:path*` rewrite in `client/vercel.json`; this keeps browser API and cookie requests same-origin.
+
+Uploads go directly from the browser to Cloudinary using short-lived signed requests; the API verifies each uploaded asset before saving its URL. Never expose `CLOUDINARY_API_SECRET` or other server credentials as `VITE_*` variables.
 
 ## Seed development data
 

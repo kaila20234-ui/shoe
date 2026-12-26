@@ -1,9 +1,17 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import ApiError from '../../utils/ApiError.js';
 import { createImageUpload } from '../../utils/imageUpload.js';
 import { uploadGlb, validateGlbFile } from '../../utils/modelUpload.js';
 import { validate } from '../../middleware/validate.js';
 import asyncHandler from '../../utils/asyncHandler.js';
+import { logAudit } from '../../utils/audit.js';
+import { ok } from '../../utils/respond.js';
+import {
+  createCloudinaryUploadSignature,
+  verifyCloudinaryImage,
+  verifyCloudinaryModel,
+} from '../../utils/cloudinaryUpload.js';
 import * as controller from './admin.controller.js';
 import {
   adminProductCreateSchema, adminProductPatchSchema, adminZoneSchema, adminDiscountSchema,
@@ -24,6 +32,16 @@ import {
 } from '../complaints/complaints.schemas.js';
 
 const imageUpload = createImageUpload('products');
+const cloudinaryProductImageSchema = {
+  body: z.object({
+    publicId: z.string().regex(/^shoe-store\/products\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i),
+  }),
+};
+const cloudinaryModelSchema = {
+  body: z.object({
+    publicId: z.string().regex(/^shoe-store\/models\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.glb$/i),
+  }),
+};
 
 const router = Router();
 router.get('/dashboard/summary', asyncHandler(controller.dashboard));
@@ -41,10 +59,26 @@ router.post('/uploads/image', imageUpload.single('image'), (req, _res, next) => 
   if (!req.file) return next(new ApiError(400, 'VALIDATION_ERROR', 'Image file is required'));
   return next();
 }, asyncHandler(controller.uploadImage));
+router.post('/uploads/image/sign', asyncHandler(async (_req, res) => (
+  ok(res, createCloudinaryUploadSignature('image'))
+)));
+router.post('/uploads/image/complete', validate(cloudinaryProductImageSchema), asyncHandler(async (req, res) => {
+  const url = await verifyCloudinaryImage(req.body.publicId);
+  await logAudit(req, { action: 'image.upload', entity: 'image', entityId: req.body.publicId });
+  return ok(res, { url });
+}));
 router.post('/uploads/model', uploadGlb, asyncHandler(async (req, res) => {
   if (!req.file) throw new ApiError(400, 'VALIDATION_ERROR', 'GLB model file is required');
   await validateGlbFile(req.file);
   return controller.uploadModel(req, res);
+}));
+router.post('/uploads/model/sign', asyncHandler(async (_req, res) => (
+  ok(res, createCloudinaryUploadSignature('model'))
+)));
+router.post('/uploads/model/complete', validate(cloudinaryModelSchema), asyncHandler(async (req, res) => {
+  const url = await verifyCloudinaryModel(req.body.publicId);
+  await logAudit(req, { action: 'model.upload', entity: 'model', entityId: req.body.publicId });
+  return ok(res, { url });
 }));
 router.get('/orders', validate({ query: adminOrderListSchema }), asyncHandler(controller.listOrders));
 router.get('/orders/:id', validate({ params: adminObjectIdParamsSchema }), asyncHandler(controller.getOrder));

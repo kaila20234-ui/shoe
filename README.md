@@ -5,13 +5,13 @@ An online shoe store with a customer storefront, admin dashboard, and Node.js/Ex
 ## Tech stack
 
 - Client: React, TypeScript, Vite, React Router, and Three.js / React Three Fiber for product previews
-- Server: Node.js 20, Express, Mongoose, and MongoDB
+- Server: Node.js 20.19+, Express, Mongoose, and MongoDB
 - Payments: Paystack checkout and signed webhooks
 - Tests: Node's built-in test runner
 
 ## Prerequisites
 
-- Node.js 20 and npm
+- Node.js 20.19+ and npm
 - MongoDB, local or hosted
 - A Paystack account and keys for production payments
 
@@ -94,9 +94,9 @@ Set `CLIENT_URL` to the deployed storefront URL and choose a positive `PENDING_P
 
 ## Admin product uploads
 
-Admins create and edit products in the dashboard. Product photos are uploaded to the server (maximum 5 MB each). A 3D model can be uploaded as a `.glb` file (maximum 20 MB), or linked using an HTTPS `.glb` or `.gltf` URL. Draco- and Meshopt-compressed models are supported; the Draco decoder is served locally with the client. Upload progress and errors are shown in the editor; clear the model URL to remove a model from a product.
+Admins create and edit products in the dashboard. Product photos (maximum 5 MB) and `.glb` models (maximum 20 MB) upload to local disk during development and directly to Cloudinary in production. Models can also be linked using an allowlisted HTTPS `.glb` or `.gltf` URL. Draco- and Meshopt-compressed models are supported; the Draco decoder is served locally with the client. Upload progress and errors are shown in the editor; clear the model URL to remove a model from a product.
 
-Uploaded images and models are served from `/uploads`. Keep that directory on persistent storage in production and include it in backups.
+Local uploads are served from `/uploads`; production uploads are stored on Cloudinary and saved as HTTPS asset URLs.
 
 ## Maintenance mode
 
@@ -107,11 +107,14 @@ Admins can enable or disable maintenance mode from **Admin → Maintenance mode*
 - Set `NODE_ENV=production` and use strong, unique secrets.
 - Configure real Paystack keys and the webhook URL above.
 - Set `CLIENT_URL` to the exact HTTPS storefront origin and serve the app and uploaded/model assets over HTTPS.
-- Before deploying the client, replace `https://YOUR-API-DOMAIN` in `client/vercel.json` with the exact HTTPS API origin. The production CSP intentionally allows no external model/CDN hosts; if required, add each reviewed host to the CSP and `MODEL_URL_ALLOWED_HOSTS`. Set `CORS_ALLOWED_ORIGINS` only for additional exact HTTPS storefront origins.
+- Deploy `server/` and `client/` as separate Vercel projects from this repository. Set the server project's Root Directory to `server/`, and the client project's Root Directory to `client/`. Deploy the API first, then replace `https://YOUR-API-DOMAIN` in the API rewrite in `client/vercel.json` with the API project's exact Vercel origin. Set `VITE_API_URL=/api` in the client project and deploy it. The rewrite keeps API and cookie requests same-origin from the browser. Add `res.cloudinary.com` to the client's `VITE_MODEL_URL_ALLOWED_HOSTS`; the server uses the same host in `MODEL_URL_ALLOWED_HOSTS`.
+- Configure the production environment variables in `server/.env.example` in the server Vercel project. In particular, use MongoDB Atlas, managed Redis, SMTP, Cloudinary credentials, a random `CRON_SECRET`, a random `MFA_ENCRYPTION_KEY`, and live Paystack keys. Set `CLIENT_URL` to the exact HTTPS client origin and `TRUST_PROXY=1`. Set `NODE_ENV=production`.
+- In the client Vercel project, set `VITE_API_URL=/api`, `VITE_CLOUDINARY_CLOUD_NAME` to the Cloudinary cloud name, and `VITE_MODEL_URL_ALLOWED_HOSTS=res.cloudinary.com`.
+- The server's Vercel Cron jobs expire unpaid orders every five minutes and remove expired unverified accounts hourly. Those schedules require a Vercel plan that supports the configured cron frequency.
 - `client/vercel.json` applies the production CSP, HSTS, no-referrer, nosniff, and Permissions-Policy headers. The API independently enforces its CSP/CORS policy and serves uploads with a restrictive CSP; GLB downloads are attachments and only UUID-named uploads receive long-lived caching.
 - Configure SMTP for email verification. If the previous version created a unique phone index in your database, run `npm run db:drop-phone-unique-index` once from `server/`.
 - Expired, unverified customer accounts are automatically removed by the hourly cleanup job.
 - Use a production MongoDB URI and configure regular database backups.
-- Provide persistent storage and backups for `server/uploads/`.
+- Product images, avatars, and GLB files upload directly to Cloudinary so they persist across serverless invocations. Configure Cloudinary's usage limits and backups for your account.
 - Configure `SMTP_HOST` and `MAIL_FROM` (and SMTP credentials when required) for account verification, password-reset, and order emails. Production startup requires SMTP configuration.
 - Review [SECURITY.md](./SECURITY.md) for private vulnerability reporting and [docs/security.md](./docs/security.md) for session policy, production settings, headers, and the pre-deploy checklist.

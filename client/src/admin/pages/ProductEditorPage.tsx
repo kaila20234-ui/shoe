@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'r
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { Audience, Product, ShoeType } from '../../shared/types';
 import { api } from '../../shared/api/client';
+import { uploadCloudinaryAsset } from '../../shared/lib/cloudinaryUpload';
 import { isValidModelUrl } from '../../shared/lib/modelUrl.js';
 import { useToast } from '../../shared/ui';
 import { useAdminDataStore } from '../components/AdminDataStore';
@@ -133,33 +134,50 @@ export function ProductEditorPage() {
     try {
       let images = existing?.images ?? [];
       if (imageFile) {
-        const formData = new FormData();
-        formData.append('image', imageFile);
-        const { data: uploaded } = await api.post<{ url: string }>('/admin/uploads/image', formData);
-        images = [uploaded.url, ...images.slice(1)];
+        let imageUrl: string;
+        if (import.meta.env.VITE_CLOUDINARY_CLOUD_NAME) {
+          imageUrl = await uploadCloudinaryAsset(
+            imageFile,
+            '/admin/uploads/image/sign',
+            '/admin/uploads/image/complete',
+          );
+        } else {
+          const formData = new FormData();
+          formData.append('image', imageFile);
+          const { data: uploaded } = await api.post<{ url: string }>('/admin/uploads/image', formData);
+          imageUrl = uploaded.url;
+        }
+        images = [imageUrl, ...images.slice(1)];
       }
       let savedModelUrl = normalizedModelUrl;
       if (modelFile) {
-        const formData = new FormData();
-        formData.append('model', modelFile);
         setModelUploadProgress(0);
-        let uploaded: { url: string };
         try {
-          const result = await api.post<{ url: string }>('/admin/uploads/model', formData, {
-            onUploadProgress: (progress) => {
-              const total = progress.total ?? modelFile.size;
-              if (total > 0) setModelUploadProgress(Math.min(100, Math.round((progress.loaded / total) * 100)));
-            },
-          });
-          uploaded = result.data;
+          if (import.meta.env.VITE_CLOUDINARY_CLOUD_NAME) {
+            savedModelUrl = await uploadCloudinaryAsset(
+              modelFile,
+              '/admin/uploads/model/sign',
+              '/admin/uploads/model/complete',
+              setModelUploadProgress,
+            );
+          } else {
+            const formData = new FormData();
+            formData.append('model', modelFile);
+            const result = await api.post<{ url: string }>('/admin/uploads/model', formData, {
+              onUploadProgress: (progress) => {
+                const total = progress.total ?? modelFile.size;
+                if (total > 0) setModelUploadProgress(Math.min(100, Math.round((progress.loaded / total) * 100)));
+              },
+            });
+            savedModelUrl = result.data.url;
+          }
         } catch (uploadError) {
           const message = uploadError instanceof Error ? uploadError.message : 'Unable to upload the GLB model.';
           setModelUploadError(`Model upload failed: ${message}`);
           setModelUploadProgress(null);
           throw uploadError;
         }
-        savedModelUrl = uploaded.url;
-        setModelUrl(uploaded.url);
+        setModelUrl(savedModelUrl);
         setModelFile(null);
         if (modelFileInputRef.current) modelFileInputRef.current.value = '';
         setModelUploadProgress(100);
@@ -234,7 +252,7 @@ export function ProductEditorPage() {
         </fieldset>
         <fieldset className="admin-form-section">
           <legend><span>03</span> Product image</legend>
-          <p className="admin-form-section__hint">Upload a clear, well-lit JPG, PNG, or WebP image to this server. Maximum size: 5 MB.</p>
+          <p className="admin-form-section__hint">Upload a clear, well-lit JPG, PNG, or WebP image. Maximum size: 5 MB.</p>
           <div className="admin-form-section__grid">
             <label className="is-wide">Image file<input type="file" accept="image/jpeg,image/png,image/webp" required={!existing?.images.length} onChange={(event) => setImageFile(event.target.files?.[0] ?? null)} /></label>
           </div>

@@ -7,6 +7,8 @@ import asyncHandler from '../../utils/asyncHandler.js';
 import * as controller from './auth.controller.js';
 import ApiError from '../../utils/ApiError.js';
 import { createImageUpload } from '../../utils/imageUpload.js';
+import { createCloudinaryUploadSignature, verifyCloudinaryImage } from '../../utils/cloudinaryUpload.js';
+import { ok } from '../../utils/respond.js';
 import {
   changePasswordSchema,
   forgotPasswordSchema,
@@ -17,6 +19,7 @@ import {
   updateProfileSchema,
   verifyEmailSchema,
 } from './auth.schemas.js';
+import { z } from 'zod';
 
 const router = Router();
 const avatarUpload = createImageUpload('avatars');
@@ -53,6 +56,20 @@ router.post('/resend-verification', verificationEmailRateLimit, validate({ body:
 router.post('/forgot-password', passwordRecoveryRateLimit, validate({ body: forgotPasswordSchema }), asyncHandler(controller.forgotPassword));
 router.post('/reset-password', passwordRecoveryRateLimit, validate({ body: resetPasswordSchema }), asyncHandler(controller.resetPassword));
 router.get('/me', authenticate, asyncHandler(controller.me));
+router.post('/me/avatar/sign', authenticate, asyncHandler(async (_req, res) => (
+  ok(res, createCloudinaryUploadSignature('avatar'))
+)));
+router.post(
+  '/me/avatar/complete',
+  authenticate,
+  validate({ body: z.object({
+    publicId: z.string().regex(/^shoe-store\/avatars\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i),
+  }) }),
+  asyncHandler(async (req, res) => {
+    req.cloudinaryAssetUrl = await verifyCloudinaryImage(req.body.publicId, 'avatars');
+    return controller.uploadAvatar(req, res);
+  }),
+);
 router.post('/me/avatar', authenticate, avatarUpload.single('image'), (req, _res, next) => {
   if (!req.file) return next(new ApiError(400, 'VALIDATION_ERROR', 'Image file is required'));
   return next();

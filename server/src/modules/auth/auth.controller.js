@@ -452,7 +452,7 @@ export async function updateProfile(req, res) {
 export async function uploadAvatar(req, res) {
   const user = await User.findById(req.user.id);
   if (!user) throw new ApiError(404, 'NOT_FOUND', 'User not found');
-  user.avatarUrl = `/uploads/avatars/${req.file.filename}`;
+  user.avatarUrl = req.cloudinaryAssetUrl || `/uploads/avatars/${req.file.filename}`;
   await user.save();
   await logAudit(req, { action: 'profile.avatar_update', entity: 'user', entityId: user.id });
   return ok(res, publicUser(user));

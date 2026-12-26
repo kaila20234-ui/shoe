@@ -1,4 +1,5 @@
 import { api } from '../shared/api/client';
+import { uploadCloudinaryAsset } from '../shared/lib/cloudinaryUpload';
 import type {
   Address,
   Cart,
@@ -112,7 +113,11 @@ export const customerApi = {
   profile: () => data(api.get<User>('/auth/me')),
   updateProfile: (body: { name?: string; phone?: string }) =>
     data(api.patch<User>('/auth/me', body)),
-  uploadAvatar: (file: File) => {
+  uploadAvatar: async (file: File) => {
+    if (import.meta.env.VITE_CLOUDINARY_CLOUD_NAME) {
+      await uploadCloudinaryAsset(file, '/auth/me/avatar/sign', '/auth/me/avatar/complete');
+      return data(api.get<User>('/auth/me'));
+    }
     const body = new FormData();
     body.append('image', file);
     return data(api.post<User>('/auth/me/avatar', body));

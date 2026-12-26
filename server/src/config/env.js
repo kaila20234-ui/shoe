@@ -56,7 +56,18 @@ export const config = {
 export function validateEnvironment(env = process.env) {
   const required = ['JWT_SECRET', 'MONGODB_URI', 'PAYSTACK_SECRET_KEY', 'PAYSTACK_PUBLIC_KEY'];
   if (env.NODE_ENV === 'production') {
-    required.push('CLIENT_URL', 'SMTP_HOST', 'MAIL_FROM', 'REDIS_URL', 'MFA_ENCRYPTION_KEY', 'TRUST_PROXY');
+    required.push(
+      'CLIENT_URL',
+      'SMTP_HOST',
+      'MAIL_FROM',
+      'REDIS_URL',
+      'MFA_ENCRYPTION_KEY',
+      'TRUST_PROXY',
+      'CLOUDINARY_CLOUD_NAME',
+      'CLOUDINARY_API_KEY',
+      'CLOUDINARY_API_SECRET',
+      'CRON_SECRET',
+    );
   }
   const missing = required.filter((key) => !env[key]?.trim());
   if (missing.length) {

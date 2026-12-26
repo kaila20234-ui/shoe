@@ -5,7 +5,7 @@ export default [
   { ignores: ['node_modules/**', 'uploads/**'] },
   js.configs.recommended,
   {
-    files: ['src/**/*.js'],
+    files: ['src/**/*.js', 'api/**/*.js'],
     languageOptions: {
       globals: globals.node,
     },
