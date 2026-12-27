@@ -22,7 +22,7 @@ test('Vercel headers enforce the production client security policy', async () =>
   assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval|\*/);
   assert.equal(
     vercel.rewrites[0].destination,
-    'https://YOUR-API-DOMAIN/api/:path*',
+    'https://shoe-zeta-nine.vercel.app/api/:path*',
     'API requests should be proxied through the storefront origin',
   );
   assert.equal(getHeader('X-Content-Type-Options'), 'nosniff');

@@ -18,7 +18,7 @@
     }
   ],
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://YOUR-API-DOMAIN/api/:path*" },
+    { "source": "/api/:path*", "destination": "https://shoe-zeta-nine.vercel.app/api/:path*" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
