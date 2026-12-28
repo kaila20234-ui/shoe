@@ -33,6 +33,21 @@ test('development without SMTP logs a preview instead of claiming SMTP delivery'
   assert.match(info.mock.calls[1].arguments[0], /Email preview:/);
 });
 
+test('production without SMTP skips email delivery with a clear warning', async (t) => {
+  isolateMailEnvironment(t);
+  process.env.NODE_ENV = 'production';
+  const warning = t.mock.method(console, 'warn', () => {});
+
+  await sendMail({
+    to: 'customer@example.com',
+    subject: 'Verify your account',
+    html: '<p>Verify</p>',
+  });
+
+  assert.equal(warning.mock.callCount(), 1);
+  assert.match(warning.mock.calls[0].arguments[0], /Email delivery skipped because SMTP_HOST and MAIL_FROM are not configured/);
+});
+
 test('partial SMTP configuration fails rather than silently skipping email delivery', async (t) => {
   isolateMailEnvironment(t);
   process.env.SMTP_HOST = 'smtp.example.com';

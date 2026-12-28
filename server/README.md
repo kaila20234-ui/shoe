@@ -21,9 +21,11 @@ New passwords are checked against Have I Been Pwned using its five-character SHA
 
 ## Vercel deployment
 
-Create a Vercel project with `server/` as its Root Directory. The API runs through `api/[...path].js`. Configure the production variables from `.env.example`, including MongoDB, Redis, SMTP, live Paystack keys, `CRON_SECRET`, and Cloudinary credentials. `TRUST_PROXY=1` is required for Vercel's proxy. On Vercel Hobby, use an external HTTP scheduler: call `GET /api/cron/expire-payments` every five minutes and `GET /api/cron/cleanup-unverified` hourly, sending `Authorization: Bearer <CRON_SECRET>` with each request. Create a second Vercel project from the same repository with `client/` as its Root Directory, set `VITE_API_URL=/api`, and allow `res.cloudinary.com` in `VITE_MODEL_URL_ALLOWED_HOSTS`. The `/api/:path*` rewrite in `client/vercel.json` points to the server project and keeps browser API and cookie requests same-origin.
+Create a Vercel project with `server/` as its Root Directory. The API runs through `api/[...path].js`. Configure the production variables from `.env.example`, including MongoDB, Redis, live Paystack keys, `CRON_SECRET`, and Cloudinary credentials. SMTP is optional; email delivery is skipped until configured. `TRUST_PROXY=1` is required for Vercel's proxy. On Vercel Hobby, use an external HTTP scheduler: call `GET /api/cron/expire-payments` every five minutes and `GET /api/cron/cleanup-unverified` hourly, sending `Authorization: Bearer <CRON_SECRET>` with each request. Create a second Vercel project from the same repository with `client/` as its Root Directory, set `VITE_API_URL=/api`, and allow `res.cloudinary.com` in `VITE_MODEL_URL_ALLOWED_HOSTS`. The `/api/:path*` rewrite in `client/vercel.json` points to the server project and keeps browser API and cookie requests same-origin.
 
 Uploads go directly from the browser to Cloudinary using short-lived signed requests; the API verifies each uploaded asset before saving its URL. Never expose `CLOUDINARY_API_SECRET` or other server credentials as `VITE_*` variables.
+
+To enable account verification, password reset, and order email delivery later, set `SMTP_HOST` and `MAIL_FROM` (plus `SMTP_PORT`, `SMTP_USER`, and `SMTP_PASS` if required by the provider). With SMTP unset, those messages are explicitly skipped and logged.
 
 ## Seed development data
 

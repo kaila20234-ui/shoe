@@ -8,7 +8,8 @@ export async function sendMail({ to, subject, html, preview }) {
   const mailFrom = process.env.MAIL_FROM?.trim();
   if (!smtpHost && !mailFrom) {
     if (process.env.NODE_ENV === 'production') {
-      throw new Error('SMTP_HOST and MAIL_FROM must be configured to send email');
+      console.warn('Email delivery skipped because SMTP_HOST and MAIL_FROM are not configured');
+      return;
     }
     console.info(`Mail to ${to}: ${subject}`);
     if (process.env.NODE_ENV === 'development' && preview) console.info(`Email preview: ${preview}`);

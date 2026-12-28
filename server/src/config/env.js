@@ -58,8 +58,6 @@ export function validateEnvironment(env = process.env) {
   if (env.NODE_ENV === 'production') {
     required.push(
       'CLIENT_URL',
-      'SMTP_HOST',
-      'MAIL_FROM',
       'REDIS_URL',
       'MFA_ENCRYPTION_KEY',
       'TRUST_PROXY',

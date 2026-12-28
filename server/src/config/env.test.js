@@ -28,8 +28,6 @@ test('production requires explicit proxy trust, TLS MongoDB, Redis, HTTPS, and l
     PAYSTACK_SECRET_KEY: 'sk_live_example-placeholder',
     REDIS_URL: 'rediss://redis.example:6379',
     CLIENT_URL: 'https://store.example',
-    SMTP_HOST: 'smtp.example',
-    MAIL_FROM: 'Shoe Store <no-reply@example.com>',
     MFA_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
     TRUST_PROXY: '1',
     CLOUDINARY_CLOUD_NAME: 'test-cloud',
