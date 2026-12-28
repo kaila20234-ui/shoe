@@ -143,13 +143,21 @@ test('Paystack initialization uses the stored order total in kobo', async (t) =>
 test('guest Paystack checkout returns a token but stores only its hash', async (t) => {
   const previousSecret = process.env.PAYSTACK_SECRET_KEY;
   const previousEnvironment = process.env.NODE_ENV;
+  const previousSmtpHost = process.env.SMTP_HOST;
+  const previousMailFrom = process.env.MAIL_FROM;
   process.env.PAYSTACK_SECRET_KEY = 'sk_test_local_simulated';
   process.env.NODE_ENV = 'test';
+  delete process.env.SMTP_HOST;
+  delete process.env.MAIL_FROM;
   t.after(() => {
     if (previousSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
     else process.env.PAYSTACK_SECRET_KEY = previousSecret;
     if (previousEnvironment === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = previousEnvironment;
+    if (previousSmtpHost === undefined) delete process.env.SMTP_HOST;
+    else process.env.SMTP_HOST = previousSmtpHost;
+    if (previousMailFrom === undefined) delete process.env.MAIL_FROM;
+    else process.env.MAIL_FROM = previousMailFrom;
   });
 
   let orderInput;

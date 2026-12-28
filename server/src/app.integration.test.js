@@ -3,7 +3,7 @@ import { createHash, createHmac } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import { after, before, test } from 'node:test';
-import { unlink, writeFile } from 'node:fs/promises';
+import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import app from './app.js';
 import { config } from './config/env.js';
@@ -41,6 +41,7 @@ before(async () => {
 test('non-UUID uploads do not receive long-lived cache headers', async () => {
   const fileName = 'legacy-model-test.glb';
   const filePath = resolve(uploadsDirectory, 'models', fileName);
+  await mkdir(resolve(uploadsDirectory, 'models'), { recursive: true });
   await writeFile(filePath, Buffer.from('not a GLB'));
   try {
     const response = await fetch(`${origin}/uploads/models/${fileName}`);
