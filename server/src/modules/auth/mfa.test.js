@@ -23,8 +23,8 @@ test('staff TOTP secrets are encrypted at rest and decrypt for authentication', 
 });
 
 test('TOTP verifies RFC 6238 SHA-1 test vectors with a single-step clock skew', () => {
-  const secret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+  const rfc6238Key = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
 
-  assert.equal(verifyMfaCode(secret, '287082', 59_000), true);
-  assert.equal(verifyMfaCode(secret, '000000', 59_000), false);
+  assert.equal(verifyMfaCode(rfc6238Key, '287082', 59_000), true);
+  assert.equal(verifyMfaCode(rfc6238Key, '000000', 59_000), false);
 });
